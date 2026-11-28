@@ -1,0 +1,8 @@
+{
+  "place": "none",
+  "title": "Pane header (specd)",
+  "cloned_from": {
+    "name": "pane-chat",
+    "version": "0.1.11"
+  }
+}

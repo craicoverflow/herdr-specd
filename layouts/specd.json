@@ -87,7 +87,7 @@
                 "pane": {
                   "header": {
                     "content": {
-                      "mod": "pane-chat"
+                      "mod": "pane-specd"
                     },
                     "reveal": "always",
                     "height": 30,
@@ -206,13 +206,6 @@
                                       }
                                     }
                                   ]
-                                },
-                                {
-                                  "id": "tasks-thread-term",
-                                  "type": "block",
-                                  "content": {
-                                    "terminal": "t3z"
-                                  }
                                 }
                               ],
                               "active": "tasks-thread-chat"

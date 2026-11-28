@@ -47,6 +47,10 @@ test("cloned_from names shepherdr; preview points at the svg that exists", () =>
   assert.match(readFileSync(join(root, "layouts/specd.svg"), "utf8"), /<svg/);
 });
 
+test("the layout holds no run-time terminal blocks", () => {
+  assert.ok(!nodes.some((n) => n.content?.terminal), "a hard-coded terminal id");
+});
+
 test("agenttrail (a personal block) is not in the committed layout", () => {
   assert.ok(!nodes.some((n) => n.content?.mod === "agenttrail"));
 });
@@ -69,11 +73,16 @@ test("sizes, sidebar and tabs match shepherdr.json when it exists", { skip: !exi
   const norm = (n) => {
     const { hidden, ...rest } = n; // eslint-disable-line no-unused-vars
     if (rest.content?.terminal) rest.content = { terminal: "*" };
-    if (rest.children) rest.children = rest.children.filter((c) => !/-browser-view$/.test(c.id)).map(norm);
+    // Blocks Herdr adds at run time: a task's browser view, and any block that holds a terminal.
+    if (rest.children) rest.children = rest.children.filter((c) => !/-browser-view$/.test(c.id) && !c.content?.terminal).map(norm);
     return rest;
   };
+  // The one intended difference: main's header is pane-specd (Terminal first), shepherdr's pane-chat.
+  assert.equal(byId("main").content.pane.header.content.mod, "pane-specd");
+  const shepMain = structuredClone(sn.find((n) => n.id === "main"));
+  shepMain.content.pane.header.content.mod = "pane-specd";
   for (const id of ["sidebar", "tabs", "files", "changes", "tasks", "main", "status"]) {
-    assert.deepEqual(norm(byId(id)), norm(sn.find((n) => n.id === id)), id);
+    assert.deepEqual(norm(byId(id)), norm(id === "main" ? shepMain : sn.find((n) => n.id === id)), id);
   }
   const { size, min, max } = sn.find((n) => n.id === "panel");
   assert.deepEqual({ size: byId("panel").size, min: byId("panel").min, max: byId("panel").max }, { size, min, max });
