@@ -1,7 +1,7 @@
 // Phase agents: start one in a tab, find its terminal, check an owner still exists, send to it.
 // Effects live here; the logic is in core/. Call from handlers and tasks, never from render().
 import { randomUUID } from "crypto";
-import { run, panes, spaces, terminals, hc, readTextFile, writeTextFile } from "herdr";
+import { run, panes, spaces, focused, terminals, hc, readTextFile, writeTextFile } from "herdr";
 import { withFolderInstructions, resolveInstructions, folderInstructions } from "../core/agents.js";
 import { pending, INSTRUCTED } from "../core/coordinator.js";
 import { userInstructions } from "./settings.js";
@@ -52,8 +52,13 @@ export function ownerAlive(owner) {
   return Boolean(owner?.terminal) && panes().some((p) => p.terminal === owner.terminal);
 }
 
-/** Live agent terminals the person can claim as an owner (`skip`: a terminal to leave out). */
-export const liveAgents = (skip) => agentChoices({ panes: panes(), tabs: tabs(), skip });
+/**
+ * Live agent terminals the person can claim as an owner, the spec's space (the one whose folder is
+ * `folder`, else the focused pane's) first. `skip`: a terminal to leave out; `owner`: the live
+ * recorded owner's terminal, preselected.
+ */
+export const liveAgents = ({ skip, owner, folder } = {}) =>
+  agentChoices({ panes: panes(), spaces: spaces(), folder, focused: focused(), skip, owner });
 
 /**
  * Open a tab named `name` running the phase's agent with `message` as its first message. Resolves

@@ -50,17 +50,35 @@ function approveButton({ t, approveBlock, approving, onApprove, approveLabel }) 
     .children(approveBlock ? [div().text_size(11).text_color(t.muted).whitespace_normal().child(approveBlock)] : []);
 }
 
-// Who owns this phase, and the pick list when Submit (or the Owner link) asks.
+// Who owns this phase, and the pick list when Submit (or the Owner link) asks: a heading per space
+// group, the selected row marked, a primary "Send to <space> · <tab>", and for another space a
+// one-line confirmation first.
 export function ownerBlock({ t, owner }) {
-  const row = (id, text, onClick) => div().id(id).w_full().py(4).px(8).rounded(6).border_1().border_color(t.border).text_size(12)
-    .cursor_pointer().hover((e) => e.bg(t.background)).on_click((_e, cx) => onClick(cx)).child(text);
+  const row = (id, text, selected, onClick) => div().id(id).w_full().py(4).px(8).rounded(6).border_1().border_color(selected ? t.accent : t.border).text_size(12)
+    .bg(selected ? t.background : t.surface).cursor_pointer().hover((e) => e.bg(t.background)).on_click((_e, cx) => onClick(cx)).child(text);
+  const heading = (s) => div().text_size(11).font_semibold().text_color(t.dim).child(s.toUpperCase());
+  const button = (id, text, onClick, primary = true) => div().id(id).w_full().py(6).rounded(6).text_size(13).font_semibold().text_center()
+    .bg(primary ? t.accent : t.border).text_color(primary ? t.background : t.foreground).cursor_pointer().on_click((_e, cx) => onClick(cx)).child(text);
   if (!owner.pick) {
     return h_flex().gap(8).child(div().text_size(12).text_color(t.muted).child(`Owner: ${owner.label}`)).child(link(t, "owner-set", "set", owner.onOpen));
   }
+  const { choices, selected, confirm, resume } = owner.pick;
+  const chosen = choices.find((c) => c.terminal === selected);
+  const rows = [];
+  choices.forEach((c, i) => {
+    if (c.group && c.group !== choices[i - 1]?.group) rows.push(heading(c.group));
+    rows.push(row(`owner-${i}`, c.label, c.terminal === selected, (cx) => owner.onSelect(c, cx)));
+  });
+  const action = chosen ? `${resume ? "Send to" : "Set owner to"} ${chosen.where}` : "Pick an agent";
+  const go = chosen
+    ? button("owner-send", action, owner.onSend)
+    : div().id("owner-send").w_full().py(6).rounded(6).text_size(13).font_semibold().text_center().bg(t.border).text_color(t.dim).child(action);
   return v_flex().gap(4)
-    .child(div().text_size(12).text_color(t.muted).whitespace_normal().child(owner.pick.title ?? (owner.pick.resume ? "Send this review to which agent?" : "Which agent owns this document?")))
-    .children(owner.pick.choices.map((c, i) => row(`owner-${i}`, c.label, (cx) => owner.onPick(c, cx))))
-    .children(owner.pick.resume ? [row("owner-new", "Start a new agent", owner.onNew)] : [])
+    .child(div().text_size(12).text_color(t.muted).whitespace_normal().child(owner.pick.title ?? (resume ? "Send this review to which agent?" : "Which agent owns this document?")))
+    .children(rows)
+    .children(confirm && chosen ? [div().text_size(12).text_color(t.working).whitespace_normal().child(`${chosen.where} is in another space. ${resume ? "Send there?" : "Make it the owner?"}`)] : [])
+    .child(confirm && chosen ? h_flex().gap(8).child(button("owner-confirm", resume ? "Yes, send" : "Yes", (cx) => owner.onPick(chosen, cx))).child(button("owner-back", "Cancel", owner.onUnconfirm, false)) : go)
+    .children(resume ? [row("owner-new", "Start a new agent", false, owner.onNew)] : [])
     .child(link(t, "owner-cancel", "cancel", owner.onCancel));
 }
 

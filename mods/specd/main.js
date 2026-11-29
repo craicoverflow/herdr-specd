@@ -10,7 +10,7 @@ import { loadSpecs, loadSpec, saveState, createState, usedIds, lastRound, specsD
 import { modelsFor, folderConfig, folderConfigText, saveFolderInstructions, ownerAlive, liveAgents, startAgent, sendMessage, instructCoordinators } from "./io/agents.js";
 import { reviewText } from "./core/review.js";
 import { firstMessage } from "./core/submit.js";
-import { claimOwner, needsOwnerPick } from "./core/owner.js";
+import { claimOwner, needsOwnerPick, preselected } from "./core/owner.js";
 import { submitReview, setOwner, shownDocPath } from "./core/state.js";
 import { FLOW } from "./core/flow.js";
 import { newView } from "./ui/new.js";
@@ -492,6 +492,8 @@ export default class Specd extends View {
     const o = this.spec.state.owners?.[phase];
     const label = ownerAlive(o) ? `terminal ${o.terminal}` : "none";
     return { label, pick: this.ownerPick, onOpen: (cx) => this.openOwnerPick(cx), onPick: (c, cx) => this.pickOwner(c, cx),
+      onSelect: (c, cx) => { if (this.ownerPick) { this.ownerPick = { ...this.ownerPick, selected: c.terminal, confirm: false }; cx.notify(); } },
+      onSend: (cx) => this.sendOwner(cx), onUnconfirm: (cx) => { if (this.ownerPick) { this.ownerPick = { ...this.ownerPick, confirm: false }; cx.notify(); } },
       onNew: (cx) => this.startNewOwner(cx), onCancel: (cx) => { this.ownerPick = null; cx.notify(); } };
   }
 
@@ -502,9 +504,9 @@ export default class Specd extends View {
   // True when the picker was opened (the caller stops and waits).
   askOwner(cx, phase, resume, title) {
     const owner = this.spec.state.owners?.[phase];
-    const choices = ownerAlive(owner) ? [] : liveAgents(owner?.terminal);
+    const choices = ownerAlive(owner) ? [] : liveAgents({ skip: owner?.terminal, folder: this.folder });
     if (!needsOwnerPick({ alive: false, choices })) return false;
-    this.ownerPick = { choices, resume, phase, title };
+    this.ownerPick = { choices, resume, phase, title, selected: preselected(choices)?.terminal ?? null, confirm: false };
     this.noteError = null;
     cx.notify();
     return true;
@@ -514,8 +516,24 @@ export default class Specd extends View {
     if (this.saving || this.submitting) return;
     const { state } = this.spec;
     const owner = state.owners?.[state.phase];
-    this.ownerPick = { choices: liveAgents(ownerAlive(owner) ? null : owner?.terminal), resume: null, phase: state.phase };
+    const alive = ownerAlive(owner);
+    const choices = liveAgents({ skip: alive ? null : owner?.terminal, owner: alive ? owner.terminal : undefined, folder: this.folder });
+    this.ownerPick = { choices, resume: null, phase: state.phase, selected: preselected(choices)?.terminal ?? null, confirm: false };
     cx.notify();
+  }
+
+  // The primary button: send to the selected agent. One in another space asks once first; nothing is
+  // claimed or sent until that is confirmed.
+  sendOwner(cx) {
+    const pick = this.ownerPick;
+    const choice = pick?.choices.find((c) => c.terminal === pick.selected);
+    if (!choice || this.saving) return;
+    if (choice.other && !pick.confirm) {
+      this.ownerPick = { ...pick, confirm: true };
+      cx.notify();
+      return;
+    }
+    this.pickOwner(choice, cx);
   }
 
   resumeAfterOwner(cx, resume, fresh) {
