@@ -91,8 +91,10 @@ Repeat steps 4 to 6 until you're happy.
 With no pending comments, click **Approve spec**. (With comments pending the button is off and says
 `Submit or remove the N pending comments first.`)
 
-The spec's phase becomes **plan** and the plan agent starts, told only where to save the plan. For
-the planned work, continue in [dispatch.md](dispatch.md): **Approve plan** asks the plan agent to create and start the tasks.
+A picker asks which Assistant should write the plan. Choose one: specd sends it `/specd-plan`, told
+only where to save the plan, and starts no agent of its own. The picker lists your open agents grouped
+by space, the spec's space first. For the planned work, continue in [dispatch.md](dispatch.md):
+**Approve plan** asks the same Assistant to create and start the tasks.
 
 Before you approve, `specd-spec` has already had a fresh agent review the spec with `specd-review`.
 That review is a second look, not a replacement for yours.

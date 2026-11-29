@@ -46,7 +46,7 @@ board stays empty.
    doesn't read your shell profile). Add its folder to the `PATH` Herdr starts with, then restart
    Herdr.
 
-**Expected:** `herdr-task list` prints in your shell; **Approve plan** lets the plan agent create the tasks.
+**Expected:** `herdr-task list` prints in your shell; **Approve plan** lets the Assistant create the tasks.
 
 ## The `specd` layout isn't listed
 

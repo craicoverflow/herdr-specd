@@ -14,7 +14,7 @@ cd herdr-specd
 sh scripts/link.sh
 ```
 
-**Expected:** one `copied …` line per layout file and per mod folder (`specd` and `pane-specd`), a
+**Expected:** one `copied …` line per layout file and per mod folder (`specd`, `pane-specd`, `tabs-specd` and `workspace-chrome-specd`), a
 note about symlinks, then one `linked …` line per skill and per skills folder (10 in all: five skills
 in `~/.claude/skills`, five in `~/.codex/skills`):
 
@@ -23,6 +23,8 @@ copied …/layouts/specd.json -> ~/.config/herdr-app/layouts/specd.json
 copied …/layouts/specd.svg -> ~/.config/herdr-app/layouts/specd.svg
 copied …/mods/pane-specd -> ~/.config/herdr-app/mods/pane-specd
 copied …/mods/specd -> ~/.config/herdr-app/mods/specd
+copied …/mods/tabs-specd -> ~/.config/herdr-app/mods/tabs-specd
+copied …/mods/workspace-chrome-specd -> ~/.config/herdr-app/mods/workspace-chrome-specd
 note: not symlinked, because Herdr doesn't hot-reload a symlinked mod; re-run 'npm run link' after edits
 linked ~/.claude/skills/specd-build -> …/skills/specd-build
 …
@@ -67,7 +69,7 @@ herdr-app do layout.switch '{"name":"specd"}'
 
 **Expected:** the window changes at once. Your agent is on the left, in the Terminal view, and the
 right panel is a stack of panels. The panel opens on Tasks; pick specd from the panel icons at
-the top right (it is the one added after Files, Changes and Tasks). It shows the **Specs** list.
+the top right: **Specs** is the last button, after Files, Changes and Tasks. It shows the **Specs** list.
 
 ![The specd layout: the agent on the left, a spec open in the right panel](../screenshots/layout-hero.png)
 
@@ -113,7 +115,7 @@ sh scripts/link.sh --remove
 ```
 
 **Expected:** a `removed …` line for each of `layouts/specd.json`, `layouts/specd.svg`,
-`mods/specd` and `mods/pane-specd` that was there, and for each skill symlink that points into this
+`mods/specd`, `mods/pane-specd`, `mods/tabs-specd` and `mods/workspace-chrome-specd` that was there, and for each skill symlink that points into this
 clone, and nothing else. Switch to another layout first
 (step 4) if the `specd` layout is showing.
 
