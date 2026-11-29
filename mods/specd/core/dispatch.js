@@ -1,9 +1,8 @@
 // S7: dispatch a plan's tasks to Shepherdr. Pure: no herdr, gpui or fs imports. The effects
 // (running herdr-task, writing prompt files, saving state) are passed in by io/herdr-task.js.
 import { orderItems, buildPrompt, addArgv, startArgv, planRetry } from "./tasks.js";
-import { resolveModels } from "./adapters.js";
+import { FLOW, resolveModels } from "./flow.js";
 import { modelDefaults } from "./worker.js";
-import { validateTasks } from "./tasks.js";
 import { withInstructions } from "./agents.js";
 
 /** `repo` (relative to the spec folder, "." for the folder itself) as a normalised absolute path. */
@@ -23,9 +22,9 @@ const absolute = (folder, path) => (path.startsWith("/") ? path : resolveRepo(fo
  * One row per item in dependency order: what to create and the prompt it gets.
  * `folder` is the spec folder (the one holding .specd).
  */
-export function dispatchRows({ tasks, state, adapter, config, folder, planText, docs, workerModel, instructions = "" }) {
-  const build = adapter.phases.build;
-  const { model, effort } = resolveModels(adapter, config, state, modelDefaults(workerModel)).build;
+export function dispatchRows({ tasks, state, config, folder, planText, docs, workerModel, instructions = "" }) {
+  const build = FLOW.phases.build;
+  const { model, effort } = resolveModels(config, state, modelDefaults(workerModel)).build;
   const specPath = absolute(folder, state.paths.spec);
   const planPath = state.paths.plan ? absolute(folder, state.paths.plan) : null;
   return orderItems(tasks.items).map((item) => ({
@@ -37,24 +36,24 @@ export function dispatchRows({ tasks, state, adapter, config, folder, planText, 
     model,
     effort,
     promptFile: `${folder.replace(/\/$/, "")}/.specd/specs/${state.id}/prompts/${item.id}.md`,
-    promptText: withInstructions(buildPrompt(item, { adapter, specPath, planPath, planText, docs }), instructions),
+    promptText: withInstructions(buildPrompt(item, { specPath, planPath, planText, docs }), instructions),
   }));
 }
 
-const finishNotesOf = (adapter, review) => (review ? adapter.phases.build.review?.finishNotes : undefined);
+const finishNotesOf = (review) => (review ? FLOW.phases.build.review?.finishNotes : undefined);
 
-function addFor(row, { created, review, adapter }) {
+function addFor(row, { created, review }) {
   return addArgv(row.item, {
     id: row.specId, folder: row.folder, agent: row.agent, model: row.model, effort: row.effort,
-    promptFile: row.promptFile, finishNotes: finishNotesOf(adapter, review),
+    promptFile: row.promptFile, finishNotes: finishNotesOf(review),
     after: row.deps.map((d) => created[d] ?? `<${d}>`),
   });
 }
 
 /** `[{ add, start }]` per row, the exact argv. Deps without a ref yet show as `<id>`. */
-export function previewArgvs(rows, created, { review, adapter, parentMode }) {
+export function previewArgvs(rows, created, { review, parentMode }) {
   return rows.map((row) => ({
-    add: addFor(row, { created, review, adapter }),
+    add: addFor(row, { created, review }),
     start: startArgv(created[row.item.id] ?? `<${row.item.id}>`, {
       folder: row.folder, parentMode, workerArgv: workerArgvFor(row.agent, row.model, row.effort),
     }),
@@ -80,7 +79,7 @@ export function parseAddResult(stdout) {
  * add(argv) -> { ref, mode }, start(argv), writePrompt(file, text), save(dispatch). Adds all
  * come first, so nothing starts after a failed add. Never throws: { created, started, modes, error }.
  */
-export async function runDispatch({ rows, dispatch, review, adapter, parentMode, add, start, writePrompt, save }) {
+export async function runDispatch({ rows, dispatch, review, parentMode, add, start, writePrompt, save }) {
   const created = { ...(dispatch.created ?? {}) };
   const started = [...(dispatch.started ?? [])];
   const modes = { ...(dispatch.modes ?? {}) };
@@ -94,7 +93,7 @@ export async function runDispatch({ rows, dispatch, review, adapter, parentMode,
       const missing = row.deps.find((d) => !created[d]);
       if (missing) throw new Error(`${id} depends on ${missing}, which has no task yet`);
       await writePrompt(row.promptFile, row.promptText);
-      const r = await add(addFor(row, { created, review, adapter }));
+      const r = await add(addFor(row, { created, review }));
       created[id] = r.ref;
       modes[id] = r.mode;
       await remember();
@@ -123,19 +122,4 @@ export function dispatchSummary(rows, dispatch) {
 /** Claude Code's transcript for a session: ~/.claude/projects/<folder with every non-alphanumeric as "-">/<session>.jsonl. */
 export function claudeSessionFile(home, folder, session) {
   return `${home}/.claude/projects/${folder.replace(/[^A-Za-z0-9]/g, "-")}/${session}.jsonl`;
-}
-
-/** tasks.json text (null when missing) -> { tasks, errors, warnings }; tasks is null unless valid. */
-export function checkTasksText(text, ctx) {
-  if (text == null) return { tasks: null, errors: ["tasks.json isn't there yet"], warnings: [] };
-  let tasks;
-  try { tasks = JSON.parse(text); } catch (e) { return { tasks: null, errors: [`tasks.json is not valid JSON: ${e.message}`], warnings: [] }; }
-  const { errors, warnings } = validateTasks(tasks, ctx);
-  return { tasks: errors.length ? null : tasks, errors, warnings };
-}
-
-/** The message that sends a failed validation back to the plan agent. */
-export function errorsMessage(tasksPath, errors) {
-  const list = errors.map((e, i) => `${i + 1}. ${e}`).join("\n");
-  return `${tasksPath} has ${errors.length} error${errors.length === 1 ? "" : "s"}:\n\n${list}\n\nPlease fix them in place (and plan.md if they point there), then say what changed.`;
 }

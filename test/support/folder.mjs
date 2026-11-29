@@ -7,13 +7,11 @@ import { execSync } from "node:child_process";
 
 const ROOT = new URL("../..", import.meta.url).pathname;
 
-/** A temp home with the agent-skills adapter installed and an empty task DB. Call before importing the mod. */
+/** A temp home with an empty task DB. Call before importing the mod. */
 export function setup() {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "specd-test-"));
   process.env.SPECD_TEST_HOME = home;
   process.env.SPECD_TEST_TASKDB = `${home}/tasks.json`;
-  fs.mkdirSync(`${home}/app/mods/specd/adapters`, { recursive: true });
-  fs.copyFileSync(`${ROOT}mods/specd/adapters/agent-skills.json`, `${home}/app/mods/specd/adapters/agent-skills.json`);
   return home;
 }
 
@@ -51,14 +49,17 @@ export function fakeLlm(answer) {
 
 /** One decomposed item. */
 export const item = (id, title, deps = [], extra = {}) =>
-  ({ id, title, kind: "task", repo: ".", deps, done: false, source: { file: "tasks/plan.md", startLine: 1, endLine: 3 }, ...extra });
+  ({ id, title, kind: "task", repo: ".", deps, done: false, source: { file: "plans/streaks-plan.md", startLine: 1, endLine: 3 }, ...extra });
 
-/** A small native plan for a habit tracker (the layout /agent-skills:plan writes). */
+const front = (type, name, extra = "") => `---\ntype: ${type}\njira:\ntitle: ${name}\nstatus: draft\ncreated: 2026-11-29\n${extra}---\n\n`;
+
+/** A small spec with its plan and tasks, in the layout: specs/<name>-spec.md, plans/<name>-plan.md, plans/<name>-tasks.md. */
 export const NATIVE = {
-  "SPEC.md": "# Spec: Streaks\n\nShow each habit's current and longest streak.\n",
-  "tasks/plan.md": "# Implementation Plan: Streaks\n\nSource spec: SPEC.md\n\n## Task 1: Streak list\n\nPrint every habit's streak.\n\n## Task 2: Done stamps the date\n\n## Task 3: Warn on a second done\n\nDepends on Task 2.\n",
-  "tasks/todo.md": "# Todo\n\n- [ ] Task 1: Streak list\n- [x] Task 2: Done stamps the date\n- [ ] Task 3: Warn on a second done\n",
+  "specs/streaks-spec.md": front("spec", "Streaks", 'plan: "[[streaks-plan]]"\ntasks: "[[streaks-tasks]]"\n') + "# Spec: Streaks\n\nShow each habit's current and longest streak.\n",
+  "plans/streaks-plan.md": front("plan", "Streaks, plan", 'spec: "[[streaks-spec]]"\n') + "# Implementation Plan: Streaks\n\n## Task 1: Streak list\n\nPrint every habit's streak.\n\n## Task 2: Done stamps the date\n\n## Task 3: Warn on a second done\n\nDepends on Task 2.\n",
+  "plans/streaks-tasks.md": front("tasks", "Streaks, tasks") + "# Tasks\n\n- [ ] Task 1: Streak list\n- [ ] Task 2: Done stamps the date\n- [ ] Task 3: Warn on a second done\n",
 };
 
-/** A small ticket. */
-export const TICKET = { "PROJ-123.md": "# PROJ-123: Export the monthly report as CSV\n\nAdd a CSV download next to the PDF one.\n" };
+/** A small ticket: a spec named for its Jira ID, with no plan. Its record's ID is the whole name. */
+export const TICKET_ID = "PROJ-123-export-csv";
+export const TICKET = { [`specs/${TICKET_ID}-spec.md`]: "# PROJ-123: Export the monthly report as CSV\n\nAdd a CSV download next to the PDF one.\n" };

@@ -4,7 +4,7 @@ import * as fs from "fs/promises";
 import { exec, home, readTextFile, writeTextFile } from "herdr";
 import { readPermissionModeFile } from "../core/tasks.js";
 import { parseWorkerModel } from "../core/worker.js";
-import { claudeSessionFile, checkTasksText, parseAddResult, resolveRepo } from "../core/dispatch.js";
+import { claudeSessionFile, parseAddResult } from "../core/dispatch.js";
 
 const TIMEOUT = 60000;
 let found = null;
@@ -46,23 +46,7 @@ export async function writePromptFile(path, text) {
   await writeTextFile(path, text, await read(path));
 }
 
-/** Read and validate a legacy tasks.json (version 1) against plan.md and the repos on disk: { tasks, errors, warnings, planText }. */
-export async function loadTasks(folder, state) {
-  const abs = (p) => (p.startsWith("/") ? p : resolveRepo(folder, p));
-  const text = await read(abs(state.paths.tasks));
-  const planText = state.paths.plan ? ((await read(abs(state.paths.plan))) ?? undefined) : undefined;
-  let repos = new Set();
-  try {
-    const items = JSON.parse(text ?? "null")?.items;
-    const rels = [...new Set((Array.isArray(items) ? items : []).map((i) => i?.repo).filter((r) => typeof r === "string" && !r.startsWith("/")))];
-    const ok = await Promise.all(rels.map(async (r) => { try { return await fs.exists(`${resolveRepo(folder, r)}/.git`); } catch { return false; } }));
-    repos = new Set(rels.filter((_, i) => ok[i]));
-  } catch { /* checkTasksText reports it */ }
-  const r = checkTasksText(text, { specId: state.id, specPath: state.paths.spec, planText, isRepo: (rel) => repos.has(rel) });
-  return { ...r, planText };
-}
-
-/** The plan agent's permission mode now, from its session transcript; undefined when unknown (an adopted plan). */
+/** The plan agent's permission mode now, from its session transcript; undefined when unknown (a plan not started here). */
 export async function parentMode(folder, state) {
   const session = state.owners?.plan?.session;
   if (!session) return undefined;

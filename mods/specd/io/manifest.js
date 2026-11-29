@@ -4,11 +4,10 @@ import * as fs from "fs/promises";
 import { exec, readTextFile, writeTextFile } from "herdr";
 import {
   MANIFEST_VERSION, DECOMPOSE_SCHEMA, decomposePrompt, checkItems, retryPrompt, normalizeItems, singleItem, singleRepo,
-  activeItems, makeManifest, changedFiles, describeChange, viaFor,
+  makeManifest, changedFiles, describeChange, viaFor,
 } from "../core/manifest.js";
 import { resolveRepo } from "../core/dispatch.js";
 import { docTitle } from "../core/summary.js";
-import { loadTasks } from "./herdr-task.js";
 import { specsDir } from "./files.js";
 
 const DECOMPOSE_MODEL = "sonnet";
@@ -17,7 +16,6 @@ const DECOMPOSE_TIMEOUT = 120000; // one call took 7-22 s in the UAT; Herdr allo
 const read = async (p) => { try { return (await readTextFile(p)) ?? null; } catch { return null; } };
 const abs = (folder, p) => (p.startsWith("/") ? p : resolveRepo(folder, p));
 const manifestPath = (folder, id) => `${specsDir(folder)}/${id}/manifest.json`;
-const isJson = (p) => /\.json$/i.test(p ?? "");
 
 /** The model call: `claude -p` with no tools and a JSON schema. `llm({ prompt, schema })` -> { ok, json } or { ok: false, error }. */
 export async function claudeLlm({ prompt, schema }) {
@@ -53,7 +51,7 @@ export async function listRepos(folder, dir = "", depth = 0) {
 /** The spec's documents: [{ file, text, role }]; file is the path as stored in state. Missing files are left out. */
 export async function readDocs(folder, state) {
   const { spec, plan, tasks } = state.paths;
-  const want = [[spec, plan === spec ? "spec+plan" : "spec"], [plan && plan !== spec ? plan : null, "plan"], [tasks && !isJson(tasks) ? tasks : null, "task list"]];
+  const want = [[spec, plan === spec ? "spec+plan" : "spec"], [plan && plan !== spec ? plan : null, "plan"], [tasks, "task list"]];
   const docs = [];
   for (const [file, role] of want) {
     const text = file ? await read(abs(folder, file)) : null;
@@ -77,25 +75,13 @@ export async function decompose({ docs, repos, previous, note, llm }) {
   return errors.length ? { errors: ["The model's task list was still invalid after one retry:", ...errors] } : { items: normalizeItems(answer.json.items) };
 }
 
-/** A tasks.json from an older specd, when it is there: read as it is, through the version 1 checks. */
-async function legacyTasks(folder, state) {
-  if (!isJson(state.paths.tasks) || (await read(abs(folder, state.paths.tasks))) == null) return null;
-  const r = await loadTasks(folder, state);
-  return r.errors.length
-    ? { legacy: true, errors: r.errors, warnings: r.warnings }
-    : { legacy: true, items: r.tasks.items, done: [], planText: r.planText, docs: {}, warnings: r.warnings, derived: false };
-}
-
 /**
- * The dispatch list for a state (its paths say how it is made: see viaFor). A legacy tasks.json is
- * used as it is. Otherwise manifest.json is used while its documents are unchanged; when one
+ * The dispatch list for a state (its paths say how it is made: see viaFor). manifest.json is used while its documents are unchanged; when one
  * changed, or on `force` or a `note`, it is derived again, passing the earlier items so ids stay
  * stable. `note`: what the person asked for when asking again (kept for later re-derives; "" clears it).
- * Returns { items (to dispatch), done (left out), docs: { file: text }, derived, changed?: string, warnings? } or { errors, legacy? }.
+ * Returns { items, docs: { file: text }, derived, changed?: string } or { errors }.
  */
 export async function loadPlanned(folder, state, { llm, note, force = false } = {}) {
-  const legacy = await legacyTasks(folder, state);
-  if (legacy) return legacy;
   const docs = await readDocs(folder, state);
   if (!docs.length) return { errors: [`Can't read ${state.paths.spec}.`] };
   const path = manifestPath(folder, state.id);
@@ -107,7 +93,7 @@ export async function loadPlanned(folder, state, { llm, note, force = false } = 
   const stale = same ? changedFiles(manifest, docs) : [];
   const texts = Object.fromEntries(docs.map((d) => [d.file, d.text]));
   if (same && !stale.length && !force && note == null) {
-    return { items: activeItems(manifest.items), done: manifest.items.filter((i) => i.done), docs: texts, derived: false };
+    return { items: manifest.items, docs: texts, derived: false };
   }
   const previous = same ? manifest.items : null;
   const keepNote = note ?? (same ? manifest.note : undefined);
@@ -127,15 +113,17 @@ export async function loadPlanned(folder, state, { llm, note, force = false } = 
   await writeTextFile(path, JSON.stringify(makeManifest({ spec: state.id, via, items, docs, note: keepNote }), null, 2) + "\n", existing);
   const why = note != null ? "Asked again" : stale.length ? stale : "Worked out again";
   return {
-    items: activeItems(items), done: items.filter((i) => i.done), docs: texts, derived: true,
+    items, docs: texts, derived: true,
     changed: previous ? describeChange(why, previous, items) : undefined,
   };
 }
 
-/** Every item of the spec's list for the build view (done ones too): manifest.json, else a legacy tasks.json; [] when there is none. */
+/** Every item of the spec's list for the build view: manifest.json; [] when there is none. */
 export async function loadBuildItems(folder, state) {
-  const parse = (text) => { try { const items = JSON.parse(text ?? "null")?.items; return Array.isArray(items) ? items : null; } catch { return null; } };
-  const fromManifest = parse(await read(manifestPath(folder, state.id)));
-  if (fromManifest) return fromManifest;
-  return (isJson(state.paths.tasks) && parse(await read(abs(folder, state.paths.tasks)))) || [];
+  try {
+    const items = JSON.parse((await read(manifestPath(folder, state.id))) ?? "null")?.items;
+    return Array.isArray(items) ? items : [];
+  } catch {
+    return [];
+  }
 }

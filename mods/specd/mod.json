@@ -15,12 +15,6 @@
       "command": "tab.new",
       "args": { "mod": "specd", "name": "specd new", "focus": true, "props": { "new": true } },
       "words": "new start create spec brief draft"
-    },
-    {
-      "title": "specd: Adopt spec",
-      "command": "tab.new",
-      "args": { "mod": "specd", "name": "specd adopt", "focus": true, "props": { "adopt": true } },
-      "words": "adopt register existing spec plan tasks"
     }
   ]
 }

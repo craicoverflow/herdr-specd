@@ -18,6 +18,8 @@ export function alpha(color, a) {
 const MARK = { new: "NEW", changed: "CHANGED" };
 
 function piece(p, i, { t, pending, sel, onSelect, last }) {
+  // Frontmatter is the note's properties, not prose: plain muted text, nothing to comment on.
+  if (p.kind === "frontmatter") return div().w_full().min_w(0).text_size(12).text_color(t.dim).whitespace_normal().child(p.text.trim());
   let tv = TextView.markdown(`md-${i}-${p.key}`, p.text).selectable(true)
     .on_selection_change((s, cx) => onSelect(i, s, cx));
   for (const r of localRanges(p, pending)) tv = tv.highlight_range(r.start, r.end, alpha(t.working, 0.3));
@@ -79,11 +81,8 @@ export function documentView({ t, spec, doc, pieces, scroll, error, onBack, comm
         ? diagram({ t, i, code: p.code, pic: diagrams.store.pic(p.code), missing: diagrams.store.missing,
           showInstall: i === firstDiagram, availW: diagrams.availW, onOpen: diagrams.onOpen })
         : piece(p, i, ctx), st, t, i, narrow)) : [div().text_size(13).text_color(t.muted).child("Nothing changed since the last round.")]);
-    const notes = [...(comments.planCheck?.errors ?? []).map((m) => [m, t.blocked]), ...(comments.planCheck?.warnings ?? []).map((m) => [m, t.working])];
     const removedEl = removedBanner({ t, removed: changes?.removed });
-    const banner = notes.length ? v_flex().gap(2).px(24).py(8).border_b_1().border_color(t.border)
-      .children(notes.map(([m, c]) => div().text_size(12).text_color(c).whitespace_normal().child(m))) : null;
-    const main = v_flex().flex_1().min_w(0).h_full().children([...(removedEl ? [removedEl] : []), ...(banner ? [banner] : []), text]);
+    const main = v_flex().flex_1().min_w(0).h_full().children([...(removedEl ? [removedEl] : []), text]);
     const side = sidePanel({ t, pending: s.pending, status: s.status, narrow, ...comments });
     const { direction } = reviewColumns(layout);
     body = (direction === "column" ? v_flex() : h_flex()).flex_1().min_h(0).min_w(0).child(main).child(side);

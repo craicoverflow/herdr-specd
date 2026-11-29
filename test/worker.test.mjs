@@ -1,10 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { loadAdapter, resolveModels } from "../mods/specd/core/adapters.js";
+import { FLOW, resolveModels } from "../mods/specd/core/flow.js";
 import { parseWorkerModel, modelDefaults } from "../mods/specd/core/worker.js";
 
-const adapter = loadAdapter(readFileSync(new URL("../mods/specd/adapters/agent-skills.json", import.meta.url), "utf8"));
 const cfg = JSON.stringify({ settings: { worker: { agent: "claude", model: "haiku" } } });
 
 test("parseWorkerModel reads settings.worker.model and tolerates anything else", () => {
@@ -14,11 +12,11 @@ test("parseWorkerModel reads settings.worker.model and tolerates anything else",
   }
 });
 
-test("build model: spec state > folder config > Shepherdr worker model > adapter", () => {
+test("build model: spec state > folder config > Shepherdr worker model > defaults", () => {
   const d = modelDefaults("haiku");
-  assert.equal(resolveModels(adapter, null, { models: {} }, d).build.model, "haiku");
-  assert.equal(resolveModels(adapter, { models: { build: "opus" } }, { models: {} }, d).build.model, "opus");
-  assert.equal(resolveModels(adapter, { models: { build: "opus" } }, { models: { build: "sonnet" } }, d).build.model, "sonnet");
-  assert.equal(resolveModels(adapter, null, { models: {} }, modelDefaults(null)).build.model, adapter.phases.build.model);
-  assert.equal(resolveModels(adapter, null, { models: {} }, d).spec.model, adapter.phases.spec.model);
+  assert.equal(resolveModels(null, { models: {} }, d).build.model, "haiku");
+  assert.equal(resolveModels({ models: { build: "opus" } }, { models: {} }, d).build.model, "opus");
+  assert.equal(resolveModels({ models: { build: "opus" } }, { models: { build: "sonnet" } }, d).build.model, "sonnet");
+  assert.equal(resolveModels(null, { models: {} }, modelDefaults(null)).build.model, FLOW.phases.build.model);
+  assert.equal(resolveModels(null, { models: {} }, d).spec.model, FLOW.phases.spec.model);
 });

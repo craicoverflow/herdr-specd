@@ -1,12 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  STATE_VERSION, createSpec, adoptSpec, parseState, serializeState, prepareWrite,
+  STATE_VERSION, createSpec, recordFor, parseState, serializeState, prepareWrite,
   documentReady, approve, submitReview, setOwner, finishBuild, currentDocPath, shownDocPath,
 } from "../mods/specd/core/state.js";
 
-const base = { id: "PROJ-123", brief: "do it", adapter: "agent-skills" };
-const paths = { spec: "specs/PROJ-123/spec.md", plan: "specs/PROJ-123/plan.md", tasks: "specs/PROJ-123/tasks.json" };
+const base = { id: "PROJ-123", brief: "do it" };
+const paths = { spec: "specs/PROJ-123-spec.md", plan: "plans/PROJ-123-plan.md", tasks: "plans/PROJ-123-tasks.md" };
 const comment = { start: 1, end: 5, lines: [1, 1], quote: "abc", body: "fix" };
 const inReview = () => documentReady(createSpec({ ...base, paths }));
 
@@ -19,7 +19,7 @@ test("S1 createSpec: spec phase, drafting, round 1, defaults", () => {
   assert.deepEqual(s.pending, []);
   assert.deepEqual(s.owners, {});
   assert.deepEqual(s.dispatch, { review: false, created: {} });
-  assert.deepEqual(s.models, {}); // folder config and the adapter supply defaults
+  assert.deepEqual(s.models, {}); // folder config and the defaults supply models
 });
 
 test("S1 createSpec: ID must match [A-Za-z0-9][A-Za-z0-9-]*, brief required", () => {
@@ -48,25 +48,15 @@ test("S1 documentReady: drafting -> review; refused otherwise", () => {
   assert.throws(() => documentReady(r), /drafting/);
 });
 
-test("S2 adoptSpec: spec only -> spec/review; spec and plan -> plan/review", () => {
-  const a = adoptSpec({ id: "PROJ-9", paths: { spec: "PROJ-9.md" } });
-  assert.equal(a.phase, "spec");
-  assert.equal(a.status, "review");
-  assert.deepEqual(a.owners, {});
-  assert.equal(a.paths.spec, "PROJ-9.md");
-  const b = adoptSpec({ id: "PROJ-9", paths: { spec: "PROJ-9.md", plan: "plan.md", tasks: "t.json" } });
-  assert.equal(b.phase, "plan");
-  assert.equal(b.status, "review");
-  assert.equal(b.round, 1);
-  assert.equal(b.paths.tasks, "t.json");
+test("recordFor: a spec file with no record is in review; a plan file beside it means plan", () => {
+  const a = recordFor({ id: "PROJ-9", paths, hasPlan: false });
+  assert.deepEqual([a.phase, a.status, a.round, a.owners], ["spec", "review", 1, {}]);
+  assert.deepEqual(a.models, {});
+  const b = recordFor({ id: "PROJ-9", paths, hasPlan: true });
+  assert.deepEqual([b.phase, b.status], ["plan", "review"]);
+  assert.throws(() => recordFor({ id: "-9x", paths, hasPlan: false }), /ID/);
 });
 
-test("S2 adoptSpec: refuses no spec file, bad ID, plan without spec, existing ID", () => {
-  assert.throws(() => adoptSpec({ id: "X", paths: {} }), /spec file/);
-  assert.throws(() => adoptSpec({ id: "X", paths: { plan: "p.md" } }), /spec file/);
-  assert.throws(() => adoptSpec({ id: "-9x", paths: { spec: "s.md" } }), /ID/);
-  assert.throws(() => adoptSpec({ id: "X", paths: { spec: "s.md" }, existingIds: ["X"] }), /already exists/);
-});
 
 test("S6 approve spec: -> plan/drafting, round reset, pending empty", () => {
   const s = approve(inReview());
@@ -150,16 +140,17 @@ test("currentDocPath: spec/plan phase document", () => {
 
 test("shownDocPath: follows the phase, keeps absolute paths (e2e 2026-11-26: plan view showed the spec path)", () => {
   const s = inReview();
-  assert.equal(shownDocPath("/w", s), "/w/specs/PROJ-123/spec.md");
-  assert.equal(shownDocPath("/w/", approve(s)), "/w/specs/PROJ-123/plan.md");
-  assert.equal(shownDocPath("/w", finishBuild(approve(documentReady(approve(s))))), "/w/specs/PROJ-123/spec.md");
-  const adopted = { ...s, paths: { ...s.paths, spec: "/elsewhere/PROJ-9.md" } };
-  assert.equal(shownDocPath("/w", adopted), "/elsewhere/PROJ-9.md");
+  assert.equal(shownDocPath("/w", s), "/w/specs/PROJ-123-spec.md");
+  assert.equal(shownDocPath("/w/", approve(s)), "/w/plans/PROJ-123-plan.md");
+  assert.equal(shownDocPath("/w", finishBuild(approve(documentReady(approve(s))))), "/w/specs/PROJ-123-spec.md");
+  const absolute = { ...s, paths: { ...s.paths, spec: "/elsewhere/PROJ-9.md" } };
+  assert.equal(shownDocPath("/w", absolute), "/elsewhere/PROJ-9.md");
 });
 
 test("state.json: round-trips through serialize and parse", () => {
   const s = { ...inReview(), pending: [comment] };
   assert.deepEqual(parseState(serializeState(s)), s);
+  assert.deepEqual(parseState(serializeState({ ...s, paths: { spec: "old/doc.md" } })).paths, paths, "paths are the layout's, not stored ones");
   assert.ok(serializeState(s).endsWith("\n"));
 });
 

@@ -8,18 +8,18 @@ export const REQUEST_TTL_MS = 10000;
 /** "panel" in the `specd` layout, otherwise "tab". */
 export const placeFor = (layoutName) => (layoutName === "specd" ? "panel" : "tab");
 
-/** True for a copy a palette command opened as a tab: the three entries pass `tab`, `new` or `adopt`. The panel copy has no props. */
-export const isTabCopy = (props) => !!(props?.tab || props?.new || props?.adopt);
+/** True for a copy a palette command opened as a tab: the two entries pass `tab` or `new`. The panel copy has no props. */
+export const isTabCopy = (props) => !!(props?.tab || props?.new);
 
 /** Which palette command opened this copy, from its props. */
-export const commandOf = (props) => (props?.new ? "new" : props?.adopt ? "adopt" : "open");
+export const commandOf = (props) => (props?.new ? "new" : "open");
 
 export const requestFor = (cmd, props, at) => ({ cmd, props: props ?? {}, at });
 
 /** The request to act on, or null: none, malformed, already taken (at <= lastAt) or older than 10 s. */
 export function takeRequest(shared, lastAt, now) {
   const r = shared;
-  if (!r || typeof r !== "object" || typeof r.at !== "number" || !["open", "new", "adopt"].includes(r.cmd)) return null;
+  if (!r || typeof r !== "object" || typeof r.at !== "number" || !["open", "new"].includes(r.cmd)) return null;
   if (r.at <= (lastAt ?? 0) || now - r.at > REQUEST_TTL_MS) return null;
   return r;
 }

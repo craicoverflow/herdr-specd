@@ -111,7 +111,7 @@ Edge cases the mapping must survive:
 One message, sent with `hc send` to the owner's terminal:
 
 ```text
-Review of specs/PROJ-123/spec.md, round 1: 3 comments.
+Review of specs/PROJ-123-export-csv-spec.md, round 1: 3 comments.
 
 1. Lines 42-44
    > The person opens the pane from the spec's card or the palette.
@@ -236,7 +236,7 @@ mods/specd/
 ```json
 {
   "round": 1,
-  "file": "specs/PROJ-123/spec.md",
+  "file": "specs/PROJ-123-export-csv-spec.md",
   "comments": [
     { "start": 2411, "end": 2476, "lines": [42, 44], "quote": "The person opens the pane", "body": "Which card?" }
   ]

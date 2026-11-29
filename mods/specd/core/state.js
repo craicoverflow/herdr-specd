@@ -1,6 +1,8 @@
 // Spec state and phase transitions. Pure: no herdr, gpui or fs imports. Every transition returns
 // a new state and throws an Error with a message fit to show the person when it refuses.
 
+import { layoutPaths } from "./layout.js";
+
 export const STATE_VERSION = 1;
 export const PHASES = ["spec", "plan", "build", "done"];
 const STATUSES = ["drafting", "review", "approved"];
@@ -18,7 +20,6 @@ function checkId(id, existingIds) {
 function fresh(fields) {
   return {
     state: STATE_VERSION,
-    adapter: "agent-skills",
     brief: "",
     models: {},
     round: 1,
@@ -30,34 +31,26 @@ function fresh(fields) {
 }
 
 /** S1: a new spec, drafting. `paths` is where the agent must write ({spec, plan, tasks}). */
-export function createSpec({ id, brief, adapter, paths, models, existingIds }) {
+export function createSpec({ id, brief, paths, models, existingIds }) {
   checkId(id, existingIds);
   if (typeof brief !== "string" || !brief.trim()) throw new Error("The brief (what to build) is required.");
   return fresh({
     id,
-    adapter: adapter ?? "agent-skills",
     brief,
     paths: { ...paths },
-    models: { ...models }, // only what the person chose: folder config and the adapter fill the rest
+    models: { ...models }, // only what the person chose: folder config and the defaults fill the rest
     phase: "spec",
     status: "drafting",
   });
 }
 
-/** S2: register existing files. Phase follows the files: spec only -> spec, spec + plan -> plan. */
-export function adoptSpec({ id, paths, adapter, brief, models, existingIds }) {
-  checkId(id, existingIds);
-  if (!paths?.spec) throw new Error("Adopting needs a spec file.");
-  if (paths.plan === undefined && paths.tasks === undefined) paths = { spec: paths.spec };
-  return fresh({
-    id,
-    adapter: adapter ?? "agent-skills",
-    brief: brief ?? "",
-    paths: { ...paths },
-    models: { ...models }, // only what the person chose: folder config and the adapter fill the rest
-    phase: paths.plan ? "plan" : "spec",
-    status: "review",
-  });
+/**
+ * A spec file with no record yet (written by a skill, by hand): its phase follows its files. A plan
+ * file beside it means planning is under way (plan, review); otherwise the spec is in review.
+ */
+export function recordFor({ id, paths, hasPlan }) {
+  checkId(id, []);
+  return fresh({ id, paths: { ...paths }, phase: hasPlan ? "plan" : "spec", status: "review" });
 }
 
 /** S1: the document appeared (or was rewritten after a submitted review): drafting -> review. */
@@ -97,6 +90,7 @@ export function skipPlan(s, { asPlan }) {
   if (s.pending.length > 0) throw new Error(`Submit or remove the ${s.pending.length} pending comment${s.pending.length === 1 ? "" : "s"} first.`);
   const next = clone(s);
   // as the plan: the spec's own text is split into tasks; else the whole spec is one task (no plan, no task list)
+  next.skipped = asPlan ? "spec" : "single"; // pathsFor keeps these paths when the record is read again
   next.paths = asPlan ? { ...next.paths, plan: s.paths.spec } : { spec: s.paths.spec };
   next.phase = "build";
   next.status = "approved";
@@ -138,7 +132,7 @@ export function currentDocPath(s) {
   return s.phase === "spec" || s.phase === "plan" ? (s.paths?.[s.phase] ?? null) : null;
 }
 
-/** The absolute path of the document the pane shows: the phase document, else the spec. Absolute paths (adopted files) are kept. */
+/** The absolute path of the document the pane shows: the phase document, else the spec. Absolute paths are kept. */
 export function shownDocPath(folder, s) {
   const rel = currentDocPath(s) ?? s.paths?.spec ?? null;
   if (!rel) return null;
@@ -168,11 +162,18 @@ function checkVersion(obj) {
   }
 }
 
+/** The paths of a spec come from its name, never from what a record stored; a skipped plan phase keeps its shape. */
+export function withLayoutPaths(s) {
+  const p = layoutPaths(s.id);
+  const paths = s.skipped === "spec" ? { spec: p.spec, plan: p.spec, tasks: p.tasks } : s.skipped === "single" ? { spec: p.spec } : p;
+  return { ...s, paths };
+}
+
 export function parseState(text) {
   const obj = parseJson(text);
   checkVersion(obj);
   validate(obj);
-  return obj;
+  return withLayoutPaths(obj);
 }
 
 export function serializeState(s) {

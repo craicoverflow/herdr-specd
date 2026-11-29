@@ -11,12 +11,12 @@ test("mod.json: no place, focusable, palette entry 'specd: Open'", () => {
   assert.ok(m.palette.some((p) => p.title === "specd: Open"));
 });
 
-test("fixture spec lives under test/fixtures/specs/PROJ-123", () => {
-  assert.ok(existsSync(new URL("test/fixtures/specs/PROJ-123/spec.md", root)));
+test("fixture spec lives under test/fixtures/specs, named <name>-spec.md", () => {
+  assert.ok(existsSync(new URL("test/fixtures/specs/PROJ-123-export-csv-spec.md", root)));
 });
 
 test("fixture folder has two specs with state.json", () => {
-  for (const id of ["PROJ-123", "PROJ-456"]) {
+  for (const id of ["PROJ-123-export-csv", "PROJ-456"]) {
     assert.ok(existsSync(new URL(`test/fixtures/folder/.specd/specs/${id}/state.json`, root)));
   }
 });

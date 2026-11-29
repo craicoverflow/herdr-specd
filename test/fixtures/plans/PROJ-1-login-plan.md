@@ -1,4 +1,4 @@
-Source spec: specs/PROJ-1/spec.md
+Source spec: specs/PROJ-1-login-spec.md
 
 # Plan: Login
 

@@ -1,8 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { roundDir, firstMessage, reviewRecord, baseName, findNewTerminal } from "../mods/specd/core/submit.js";
-import { agentArgv, loadAdapter } from "../mods/specd/core/adapters.js";
-import { readFileSync } from "node:fs";
+import { agentArgv } from "../mods/specd/core/flow.js";
 
 test("round dirs: the spec phase is rounds/<n>, later phases are prefixed so rounds never collide", () => {
   assert.equal(roundDir("spec", 1), "1");
@@ -10,18 +9,18 @@ test("round dirs: the spec phase is rounds/<n>, later phases are prefixed so rou
 });
 
 test("first message names the file to edit, then the review", () => {
-  const m = firstMessage("specs/P-1/spec.md", "Review of x\n\n1. Line 3");
-  assert.equal(m, "Edit specs/P-1/spec.md in place. The review of it follows.\n\nReview of x\n\n1. Line 3");
+  const m = firstMessage("specs/P-1-login-spec.md", "Review of x\n\n1. Line 3");
+  assert.equal(m, "Edit specs/P-1-login-spec.md in place. The review of it follows.\n\nReview of x\n\n1. Line 3");
 });
 
 test("review.json records the round, file and comments", () => {
-  const r = reviewRecord({ id: "P-1", phase: "spec", round: 1, file: "specs/P-1/spec.md", comments: [{ lines: [1, 1], quote: "q", body: "b", start: 0, end: 1 }], at: 5 });
-  assert.deepEqual(r, { id: "P-1", phase: "spec", round: 1, file: "specs/P-1/spec.md", at: 5, comments: [{ lines: [1, 1], quote: "q", body: "b", start: 0, end: 1 }] });
+  const r = reviewRecord({ id: "P-1", phase: "spec", round: 1, file: "specs/P-1-login-spec.md", comments: [{ lines: [1, 1], quote: "q", body: "b", start: 0, end: 1 }], at: 5 });
+  assert.deepEqual(r, { id: "P-1", phase: "spec", round: 1, file: "specs/P-1-login-spec.md", at: 5, comments: [{ lines: [1, 1], quote: "q", body: "b", start: 0, end: 1 }] });
 });
 
 test("baseName", () => {
-  assert.equal(baseName("a/b/spec.md"), "spec.md");
-  assert.equal(baseName("spec.md"), "spec.md");
+  assert.equal(baseName("a/b/notes.md"), "notes.md");
+  assert.equal(baseName("notes.md"), "notes.md");
 });
 
 test("findNewTerminal: the terminal of a tab with that name that wasn't there before", () => {
@@ -33,7 +32,6 @@ test("findNewTerminal: the terminal of a tab with that name that wasn't there be
 });
 
 test("agent argv fills the session id, and drops its flag without one", () => {
-  const a = loadAdapter(readFileSync(new URL("../mods/specd/adapters/agent-skills.json", import.meta.url), "utf8"));
-  assert.deepEqual(agentArgv(a, { model: "opus", effort: "high", session: "abc" }), ["claude", "--model", "opus", "--effort", "high", "--session-id", "abc"]);
-  assert.deepEqual(agentArgv(a, { model: "opus", session: "abc" }), ["claude", "--model", "opus", "--session-id", "abc"]);
+  assert.deepEqual(agentArgv({ model: "opus", effort: "high", session: "abc" }), ["claude", "--model", "opus", "--effort", "high", "--session-id", "abc"]);
+  assert.deepEqual(agentArgv({ model: "opus", session: "abc" }), ["claude", "--model", "opus", "--session-id", "abc"]);
 });

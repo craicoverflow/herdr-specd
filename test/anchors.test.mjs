@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { pieces } from "../mods/specd/core/pieces.js";
 import { lineStarts, lineOf, anchor, localRanges } from "../mods/specd/core/anchors.js";
 
-const doc = readFileSync(new URL("./fixtures/specs/PROJ-123/spec.md", import.meta.url), "utf8");
+const doc = readFileSync(new URL("./fixtures/specs/PROJ-123-export-csv-spec.md", import.meta.url), "utf8");
 const ps = pieces(doc);
 const starts = lineStarts(doc);
 // Independent oracle: count newlines before the offset.

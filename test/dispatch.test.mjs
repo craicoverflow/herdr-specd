@@ -1,20 +1,20 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { loadAdapter } from "../mods/specd/core/adapters.js";
 import { createSpec } from "../mods/specd/core/state.js";
 import {
   resolveRepo, dispatchRows, previewArgvs, parseAddResult, workerArgvFor, runDispatch, dispatchSummary,
 } from "../mods/specd/core/dispatch.js";
 
-const fx = (f) => readFileSync(new URL(`./fixtures/plans/valid/${f}`, import.meta.url), "utf8");
-const planText = fx("plan.md");
-const tasks = JSON.parse(fx("tasks.json"));
-const adapter = loadAdapter(readFileSync(new URL("../mods/specd/adapters/agent-skills.json", import.meta.url), "utf8"));
-const paths = { spec: "specs/PROJ-1/spec.md", plan: "specs/PROJ-1/plan.md", tasks: "specs/PROJ-1/tasks.json" };
-const state = createSpec({ id: "PROJ-1", brief: "b", adapter: "agent-skills", paths });
-const good = () => JSON.parse(fx("tasks.json"));
-const base = { tasks, state, adapter, config: null, folder: "/work/proj", planText, review: false };
+const planText = readFileSync(new URL("./fixtures/plans/PROJ-1-login-plan.md", import.meta.url), "utf8");
+const tasks = { items: [
+  { id: "t1", kind: "task", title: "OAuth callback endpoint", repo: "api", section: "Task 1: OAuth callback endpoint", deps: [] },
+  { id: "t2", kind: "task", title: "Login button", repo: "web", section: "Task 2: Login button", deps: ["t1"] },
+  { id: "c1", kind: "checkpoint", title: "Checkpoint: Foundation", repo: "api", deps: ["t1", "t2"], checks: ["All tests pass", "Login works end to end"] },
+] };
+const paths = { spec: "specs/PROJ-1-login-spec.md", plan: "plans/PROJ-1-login-plan.md", tasks: "plans/PROJ-1-login-tasks.md" };
+const state = createSpec({ id: "PROJ-1-login", brief: "b", paths });
+const base = { tasks, state, config: null, folder: "/work/proj", planText, review: false };
 
 test("resolveRepo joins and normalises against the spec folder", () => {
   assert.equal(resolveRepo("/work/proj", "api"), "/work/proj/api");
@@ -30,7 +30,7 @@ test("dispatchRows: one row per item, dependency order, build model and absolute
   assert.equal(rows[1].folder, "/work/proj/web");
   assert.equal(rows[0].model, "sonnet");
   assert.equal(rows[0].agent, "claude");
-  assert.equal(rows[0].promptFile, "/work/proj/.specd/specs/PROJ-1/prompts/t1.md");
+  assert.equal(rows[0].promptFile, "/work/proj/.specd/specs/PROJ-1-login/prompts/t1.md");
   assert.match(rows[0].promptText, /Task 1: OAuth callback endpoint/);
   assert.match(rows[2].promptText, /All tests pass/);
 });
@@ -43,16 +43,16 @@ test("dispatchRows: the build model follows the spec's own choice", () => {
 
 test("previewArgvs: titles, folder, deps as placeholders until a ref exists, finish notes only with review", () => {
   const rows = dispatchRows(base);
-  const p = previewArgvs(rows, {}, { review: false, adapter });
-  assert.deepEqual(p[0].add.slice(0, 3), ["herdr-task", "add", "PROJ-1 · OAuth callback endpoint"]);
+  const p = previewArgvs(rows, {}, { review: false });
+  assert.deepEqual(p[0].add.slice(0, 3), ["herdr-task", "add", "PROJ-1-login · OAuth callback endpoint"]);
   assert.ok(p[0].add.includes("--worktree"));
   assert.equal(p[0].add[p[0].add.indexOf("--folder") + 1], "/work/proj/api");
   assert.equal(p[1].add[p[1].add.indexOf("--after") + 1], "<t1>");
   assert.equal(p[2].add[p[2].add.indexOf("--after") + 1], "<t1>,<t2>");
   assert.ok(!p[0].add.includes("--finish-notes"));
-  const r = previewArgvs(rows, { t1: "API-14" }, { review: true, adapter });
+  const r = previewArgvs(rows, { t1: "API-14" }, { review: true });
   assert.equal(r[1].add[r[1].add.indexOf("--after") + 1], "API-14");
-  assert.match(r[0].add[r[0].add.indexOf("--finish-notes") + 1], /agent-skills:review/);
+  assert.match(r[0].add[r[0].add.indexOf("--finish-notes") + 1], /specd-review/);
 });
 
 test("parseAddResult: ref and mode, or a message fit to show", () => {
@@ -87,7 +87,7 @@ function fake({ failAddAt = Infinity, failStartAt = Infinity } = {}) {
 test("runDispatch: adds in order with refs in --after, then starts each, records everything", async () => {
   const rows = dispatchRows(base);
   const f = fake();
-  const r = await runDispatch({ rows, dispatch: { created: {}, started: [], modes: {} }, review: false, adapter, parentMode: undefined, ...f });
+  const r = await runDispatch({ rows, dispatch: { created: {}, started: [], modes: {} }, review: false, parentMode: undefined, ...f });
   assert.equal(r.error, null);
   assert.deepEqual(r.created, { t1: "API-14", t2: "API-15", c1: "API-16" });
   assert.deepEqual(r.started, ["t1", "t2", "c1"]);
@@ -102,7 +102,7 @@ test("runDispatch: adds in order with refs in --after, then starts each, records
 
 test("runDispatch: a parent in auto mode starts every item with --permission-mode auto", async () => {
   const f = fake();
-  await runDispatch({ rows: dispatchRows(base), dispatch: { created: {}, started: [], modes: {} }, review: false, adapter, parentMode: "auto", ...f });
+  await runDispatch({ rows: dispatchRows(base), dispatch: { created: {}, started: [], modes: {} }, review: false, parentMode: "auto", ...f });
   for (const a of f.starts) {
     const argv = JSON.parse(a[a.indexOf("--argv") + 1]);
     assert.deepEqual(argv.slice(-2), ["--permission-mode", "auto"]);
@@ -112,18 +112,18 @@ test("runDispatch: a parent in auto mode starts every item with --permission-mod
 
 test("runDispatch: another mode is never passed on", async () => {
   const f = fake();
-  await runDispatch({ rows: dispatchRows(base), dispatch: { created: {}, started: [], modes: {} }, review: false, adapter, parentMode: "bypassPermissions", ...f });
+  await runDispatch({ rows: dispatchRows(base), dispatch: { created: {}, started: [], modes: {} }, review: false, parentMode: "bypassPermissions", ...f });
   assert.ok(f.starts.every((a) => !a.includes("--argv")));
 });
 
 test("runDispatch: a failed add stops, keeps refs, and running again creates only the missing items", async () => {
   const rows = dispatchRows(base);
   const f = fake({ failAddAt: 2 });
-  const first = await runDispatch({ rows, dispatch: { created: {}, started: [], modes: {} }, review: false, adapter, ...f });
+  const first = await runDispatch({ rows, dispatch: { created: {}, started: [], modes: {} }, review: false, ...f });
   assert.match(first.error, /add blew up/);
   assert.deepEqual(first.created, { t1: "API-14" });
   assert.deepEqual(f.starts, [], "nothing starts before every add succeeds");
-  const second = await runDispatch({ rows, dispatch: { created: first.created, started: first.started, modes: first.modes }, review: false, adapter, ...f });
+  const second = await runDispatch({ rows, dispatch: { created: first.created, started: first.started, modes: first.modes }, review: false, ...f });
   assert.equal(second.error, null);
   assert.equal(f.adds.length, 3, "t1 isn't added twice");
   assert.deepEqual(second.created, { t1: "API-14", t2: "API-15", c1: "API-16" });
@@ -134,10 +134,10 @@ test("runDispatch: a failed add stops, keeps refs, and running again creates onl
 test("runDispatch: a failed start keeps what started; again starts only the rest", async () => {
   const rows = dispatchRows(base);
   const f = fake({ failStartAt: 2 });
-  const first = await runDispatch({ rows, dispatch: { created: {}, started: [], modes: {} }, review: false, adapter, ...f });
+  const first = await runDispatch({ rows, dispatch: { created: {}, started: [], modes: {} }, review: false, ...f });
   assert.match(first.error, /start blew up/);
   assert.deepEqual(first.started, ["t1"]);
-  const second = await runDispatch({ rows, dispatch: { created: first.created, started: first.started, modes: first.modes }, review: false, adapter, ...f });
+  const second = await runDispatch({ rows, dispatch: { created: first.created, started: first.started, modes: first.modes }, review: false, ...f });
   assert.equal(second.error, null);
   assert.equal(f.adds.length, 3);
   assert.deepEqual(f.starts.map((a) => a[2]), ["API-14", "API-15", "API-16"]);
@@ -152,7 +152,7 @@ test("dispatchSummary: counts and the here-mode flags", () => {
   assert.match(s.here[0].note, /not in a worktree/i);
 });
 
-import { claudeSessionFile, checkTasksText, errorsMessage } from "../mods/specd/core/dispatch.js";
+import { claudeSessionFile } from "../mods/specd/core/dispatch.js";
 import { approveBlock } from "../mods/specd/core/newspec.js";
 
 test("claudeSessionFile: Claude's transcript path for a folder and session", () => {
@@ -160,31 +160,6 @@ test("claudeSessionFile: Claude's transcript path for a folder and session", () 
     claudeSessionFile("/Users/me", "/Users/me/.herdr/code/a_b", "abc-123"),
     "/Users/me/.claude/projects/-Users-me--herdr-code-a-b/abc-123.jsonl",
   );
-});
-
-test("checkTasksText: a cycle and an unknown repo are both listed, and nothing is valid", () => {
-  const t = good();
-  t.items[0].deps = ["t2"]; // t1 <-> t2
-  t.items[1].repo = "nope";
-  const r = checkTasksText(JSON.stringify(t), { specId: "PROJ-1", specPath: paths.spec, planText, isRepo: (p) => p !== "nope" });
-  assert.equal(r.tasks, null);
-  assert.ok(r.errors.some((e) => /cycle/.test(e)));
-  assert.ok(r.errors.some((e) => /nope.*not a git repository/.test(e)));
-});
-
-test("checkTasksText: missing or broken files are one error each", () => {
-  const ctx = { specId: "PROJ-1", specPath: paths.spec, planText, isRepo: () => true };
-  assert.deepEqual(checkTasksText(null, ctx).errors, ["tasks.json isn't there yet"]);
-  assert.match(checkTasksText("{oops", ctx).errors[0], /not valid JSON/);
-  const ok = checkTasksText(JSON.stringify(good()), ctx);
-  assert.deepEqual(ok.errors, []);
-  assert.equal(ok.tasks.items.length, 3);
-});
-
-test("errorsMessage lists every error for the plan agent", () => {
-  const m = errorsMessage("specs/PROJ-1/tasks.json", ["a is wrong", "b is wrong"]);
-  assert.match(m, /specs\/PROJ-1\/tasks\.json/);
-  assert.match(m, /1\. a is wrong\n2\. b is wrong/);
 });
 
 test("approveBlock: a plan in review can be approved, a drafting one can't", () => {

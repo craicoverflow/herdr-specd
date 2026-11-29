@@ -1,17 +1,18 @@
 // S1: a new spec. Pure: the state to save, the agent's model and the first message.
 import { createSpec, documentReady, approve } from "./state.js";
-import { resolvePaths, resolveModels, fillPrompt } from "./adapters.js";
+import { layoutPaths } from "./layout.js";
+import { resolveModels, fillPrompt } from "./flow.js";
 
 /** `models` is the dialog's choice ({spec?}); `config` is .specd/config.json. Throws a message fit to show; `code: "used"` for a taken ID. */
-export function planNewSpec({ adapter, id, brief, existingIds, models, config }) {
+export function planNewSpec({ id, brief, existingIds, models, config }) {
   id = id?.trim();
   if ((existingIds ?? []).includes(id)) {
     throw Object.assign(new Error(`A spec with ID ${id} already exists in this folder.`), { code: "used", id });
   }
-  const paths = resolvePaths(adapter, id, config);
-  const chosen = resolveModels(adapter, config, { models });
-  const state = createSpec({ id, brief, adapter: adapter.id, paths, models: models?.spec ? { spec: models.spec } : {}, existingIds });
-  const message = fillPrompt(adapter, "spec", { brief: state.brief, specPath: paths.spec, planPath: paths.plan, tasksPath: paths.tasks });
+  const paths = layoutPaths(id);
+  const chosen = resolveModels(config, { models });
+  const state = createSpec({ id, brief, paths, models: models?.spec ? { spec: models.spec } : {}, existingIds });
+  const message = fillPrompt("spec", { brief: state.brief, specPath: paths.spec, planPath: paths.plan, tasksPath: paths.tasks });
   return { state, model: chosen.spec, message };
 }
 
@@ -29,17 +30,12 @@ export function autoReview(state, doc, submitted = null) {
  * S6: approve the spec. The state to save (Plan, drafting), the plan agent's model and the first
  * message. Throws a message fit to show while comments are pending or the spec isn't in review.
  */
-export function planApproval({ adapter, state, config }) {
+export function planApproval({ state, config }) {
   const next = approve(state);
   if (next.phase !== "plan") throw new Error("Only a spec in review is approved here.");
-  const chosen = resolveModels(adapter, config, next);
-  // An adopted spec has no plan or task-list path yet: the adapter's default location, so the plan
-  // agent never gets "undefined". The native planner writes a markdown task list, so a tasks.json
-  // path from an older specd becomes todo.md beside it.
-  next.paths = { ...resolvePaths(adapter, state.id, config), ...state.paths };
-  if (/\.json$/i.test(next.paths.tasks)) next.paths.tasks = next.paths.tasks.replace(/[^/]*$/, "todo.md");
+  const chosen = resolveModels(config, next);
   const { spec, plan, tasks } = next.paths;
-  const message = fillPrompt(adapter, "plan", { id: state.id, brief: state.brief, specPath: spec, planPath: plan, tasksPath: tasks });
+  const message = fillPrompt("plan", { id: state.id, brief: state.brief, specPath: spec, planPath: plan, tasksPath: tasks });
   return { state: next, model: chosen.plan, message };
 }
 

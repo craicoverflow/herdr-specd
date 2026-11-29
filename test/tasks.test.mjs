@@ -5,100 +5,12 @@ import { readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  validateTasks, orderItems, extractSection, buildPrompt, addArgv, startArgv,
+  orderItems, extractSection, buildPrompt, addArgv, startArgv,
   readPermissionMode, readPermissionModeFile, planRetry,
 } from "../mods/specd/core/tasks.js";
-import { loadAdapter } from "../mods/specd/core/adapters.js";
 
-const fx = (f) => readFileSync(new URL(`./fixtures/plans/valid/${f}`, import.meta.url), "utf8");
-const planText = fx("plan.md");
-const good = () => JSON.parse(fx("tasks.json"));
-const adapter = loadAdapter(readFileSync(new URL("../mods/specd/adapters/agent-skills.json", import.meta.url), "utf8"));
-const ctx = (over = {}) => ({ specId: "PROJ-1", specPath: "specs/PROJ-1/spec.md", planText, isRepo: () => true, ...over });
-const check = (tasks, over) => validateTasks(tasks, ctx(over));
-
-test("valid fixture: no errors, no warnings", () => {
-  assert.deepEqual(check(good()), { errors: [], warnings: [] });
-});
-
-test("rule: tasks must be 1", () => {
-  const t = good(); t.tasks = 2;
-  assert.deepEqual(check(t).errors, ["tasks: expected 1, got 2"]);
-});
-test("rule: spec must equal the spec ID", () => {
-  const t = good(); t.spec = "OTHER";
-  assert.deepEqual(check(t).errors, ['spec: expected "PROJ-1", got "OTHER"']);
-});
-test("rule: items must be non-empty", () => {
-  const t = good(); t.items = [];
-  assert.deepEqual(check(t).errors, ["items: must be a non-empty array"]);
-});
-test("rule: item IDs unique", () => {
-  const t = good(); t.items[1].id = "t1"; t.items[2].deps = ["t1"];
-  assert.deepEqual(check(t).errors, ['items[1]: duplicate id "t1"']);
-});
-test("rule: item ID format", () => {
-  const t = good(); t.items[0].id = "T 1"; t.items[1].deps = []; t.items[2].deps = ["t2"];
-  assert.deepEqual(check(t).errors, ['items[0]: invalid id "T 1" (lowercase letters, digits and dashes, starting with a letter)']);
-});
-test("rule: deps name an item", () => {
-  const t = good(); t.items[1].deps = ["t9"];
-  assert.deepEqual(check(t).errors, ['t2: dep "t9" is not an item']);
-});
-test("rule: no cycles", () => {
-  const t = good(); t.items[0].deps = ["t2"];
-  assert.deepEqual(check(t).errors, ["dependency cycle: t1 → t2 → t1"]);
-});
-test("rule: repo must be relative", () => {
-  const t = good(); t.items[0].repo = "/abs/api";
-  assert.deepEqual(check(t).errors, ['t1: repo "/abs/api" must be a path relative to the spec folder']);
-});
-test("rule: repo must be a git repository", () => {
-  const t = good();
-  assert.deepEqual(check(t, { isRepo: (r) => r !== "web" }).errors, ['t2: repo "web" is not a git repository']);
-});
-test("rule: task section must be a heading in plan.md", () => {
-  const t = good(); t.items[1].section = "Task 99: Nope";
-  assert.deepEqual(check(t).errors, ['t2: section "Task 99: Nope" is not a heading in plan.md']);
-});
-test("rule: task needs a section", () => {
-  const t = good(); delete t.items[0].section;
-  assert.deepEqual(check(t).errors, ["t1: a task needs a section"]);
-});
-test("rule: checkpoint needs a check", () => {
-  const t = good(); t.items[2].checks = [];
-  assert.deepEqual(check(t).errors, ["c1: a checkpoint needs at least one check"]);
-});
-test("rule: checkpoint needs a dep", () => {
-  const t = good(); t.items[2].deps = [];
-  assert.deepEqual(check(t).errors, ["c1: a checkpoint needs at least one dep"]);
-});
-test("rule: kind and title", () => {
-  const t = good(); t.items[0].kind = "story"; t.items[1].title = " ";
-  assert.deepEqual(check(t).errors, ['t1: kind must be "task" or "checkpoint"', "t2: title is required"]);
-});
-test("Source spec: a different path is an error", () => {
-  const r = check(good(), { planText: planText.replace("specs/PROJ-1/spec.md", "specs/OTHER/spec.md") });
-  assert.deepEqual(r.errors, ['plan.md: Source spec is "specs/OTHER/spec.md", expected "specs/PROJ-1/spec.md"']);
-});
-test("Source spec: missing is a warning only", () => {
-  const r = check(good(), { planText: planText.replace(/^Source spec:.*\n/, "") });
-  assert.deepEqual(r.errors, []);
-  assert.deepEqual(r.warnings, ["plan.md has no Source spec: line"]);
-});
-test("a cycle and an unknown repo are both reported", () => {
-  const t = good(); t.items[0].deps = ["t2"];
-  const r = check(t, { isRepo: (p) => p !== "api" });
-  assert.deepEqual(r.errors, [
-    "dependency cycle: t1 → t2 → t1",
-    't1: repo "api" is not a git repository',
-    't3: repo "api" is not a git repository'.replace("t3", "c1"),
-  ]);
-});
-test("non-object input reports one error", () => {
-  assert.deepEqual(check(null).errors, ["tasks.json must be a JSON object"]);
-});
-
+const fx = (f) => readFileSync(new URL(`./fixtures/plans/${f}`, import.meta.url), "utf8");
+const planText = fx("PROJ-1-login-plan.md");
 test("orderItems: dependencies first, file order otherwise", () => {
   const items = [
     { id: "b", deps: ["a"] }, { id: "a", deps: [] }, { id: "c", deps: [] }, { id: "d", deps: ["b", "c"] },
@@ -117,16 +29,16 @@ test("extractSection: heading to the next heading of the same or higher level", 
   assert.match(extractSection(planText, "Task 2: Login button"), /Button in the web app\.\s*$/);
 });
 
-test("buildPrompt: task prompt holds the adapter build prompt and the section text", () => {
-  const item = good().items[0];
-  const p = buildPrompt(item, { adapter, specPath: "specs/PROJ-1/spec.md", planPath: "specs/PROJ-1/plan.md", planText });
-  assert.match(p, /^Use the agent-skills:incremental-implementation/);
+test("buildPrompt: a task prompt holds the build prompt and the section text", () => {
+  const item = { id: "t1", kind: "task", title: "OAuth callback endpoint", section: "Task 1: OAuth callback endpoint" };
+  const p = buildPrompt(item, { specPath: "specs/PROJ-1-login-spec.md", planPath: "plans/PROJ-1-login-plan.md", planText });
+  assert.match(p, /^Follow the specd-build skill/);
   assert.match(p, /Build only this task: the plan's section "Task 1: OAuth callback endpoint"/);
   assert.match(p, /Returns a token/);
 });
 test("buildPrompt: checkpoint prompt lists its checks", () => {
-  const item = good().items[2];
-  const p = buildPrompt(item, { adapter, specPath: "s", planPath: "p", planText });
+  const item = { id: "c1", kind: "checkpoint", title: "Checkpoint: Foundation", checks: ["All tests pass", "Login works end to end"], deps: ["t1"] };
+  const p = buildPrompt(item, { specPath: "s", planPath: "p", planText });
   assert.match(p, /- All tests pass\n- Login works end to end/);
   assert.match(p, /change nothing/);
 });

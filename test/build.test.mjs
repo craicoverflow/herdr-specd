@@ -63,8 +63,8 @@ test("shouldPoll only when the window is visible, in build, with nothing in flig
   assert.equal(POLL_MS, 10000);
 });
 
-test("an item the plan had already marked done counts as done without a task", () => {
+test("a done mark in the plan never shows as done: only Herdr's state counts", () => {
   const g = buildGroups({ items: [{ id: "t0", title: "Schema", repo: "api", done: true }, ...items], created, lists, folder: "/w" });
-  assert.equal(g.groups[0].items[0].state, "done");
-  assert.deepEqual([g.done, g.total], [2, 4]);
+  assert.equal(g.groups[0].items[0].state, "not created");
+  assert.deepEqual([g.done, g.total], [1, 4]);
 });

@@ -1,8 +1,16 @@
-Source spec: specs/SHOP-42/spec.md
+---
+type: plan
+jira: SHOP-42
+title: Saved carts, plan
+status: draft
+created: 2026-11-29
+spec: "[[SHOP-42-saved-carts-spec]]"
+tasks: "[[SHOP-42-saved-carts-tasks]]"
+---
 
 # Implementation Plan: Saved carts
 
-Tasks tracked in `specs/SHOP-42/tasks.json`. The Task List below is an ordered index of its IDs.
+Spec: [[SHOP-42-saved-carts-spec]]. Tasks: [[SHOP-42-saved-carts-tasks]]. The Task List below is an ordered index of the tasks.
 
 ## Overview
 

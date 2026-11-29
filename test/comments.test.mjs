@@ -93,7 +93,7 @@ test("selectionAnchor rejects an empty or non round-tripping range", () => {
 // The four selections from the acceptance criteria, on the PROJ-123 fixture spec: the reported
 // lines must hold the selected text, as `sed -n '<a>,<b>p'` shows it.
 import { readFileSync } from "node:fs";
-const big = readFileSync(new URL("fixtures/specs/PROJ-123/spec.md", import.meta.url), "utf8");
+const big = readFileSync(new URL("fixtures/specs/PROJ-123-export-csv-spec.md", import.meta.url), "utf8");
 const cases = {
   "a paragraph": "Rendering a diagram takes about a second once the browser is warm",
   "a table cell": "A source range `[start, end)` in UTF-16 offsets",
