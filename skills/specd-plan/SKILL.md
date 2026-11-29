@@ -23,7 +23,7 @@ Not for a one-file change with obvious scope. No spec yet: use `specd-spec` firs
 - Spec, plan and tasks files stay in the spec folder. Never commit them to a code repo.
 - Each task names the repo its worker builds in, as a `repo` path: absolute, or relative to the
   spec folder (`../app`). A task with no repo uses the spec folder when it is a git repo. When it
-  is not, ask the user for the repo before you create that task.
+  is not, ask the user for the repo; that task waits (see "Waiting tasks").
 - A worker runs in its own worktree of that repo and cannot read the spec folder. Its brief must
   stand alone (see "The task brief").
 
@@ -38,8 +38,11 @@ plans/HS2-18-clean-home-guides-plan.md
 plans/HS2-18-clean-home-guides-tasks.md
 ```
 
-- Take the prefix from the spec's file name. Never rename it or invent a Jira ID. If the spec has
-  none, don't add one. Ask the user first before renaming a spec that already has dispatched tasks.
+- Take the prefix, and the Jira ID in it, from the spec's file name, and never ask the user about a
+  Jira ID. Never rename the spec or invent an ID. If the name has none, don't add one: leave `jira:`
+  empty. If the file name and the spec's `jira:` frontmatter disagree, the file name wins: use its
+  ID in the plan's and tasks file's `jira:` and say so in your reply. Ask the user first before
+  renaming a spec that already has dispatched tasks.
 - Create `plans/` if it is missing.
 - Every file has Obsidian frontmatter (`type`, `jira`, `title`, `status`, `created`) and links to
   its neighbours with `[[wikilinks]]` by file name, no path or extension: spec to plan to tasks, and
@@ -96,7 +99,8 @@ Then give each task its repo, model and effort (see "Where files live" and "Mode
 ### 4. Write the plan file
 
 Write `plans/<prefix>-plan.md` from the template below. It holds the architecture decisions, the
-task sections, the checkpoints, the risks and the open questions. Each `### Task n` section is the
+task sections, the checkpoints, the risks and the open questions. Each `### Task <n>` section (the heading is exactly that, with the title on a `**Title:**` line
+below it, so `[[<prefix>-plan#Task <n>]]` links resolve) is the
 full detail of one slice, with its model, effort and reason, and is what the tasks file links to.
 
 ### 5. Write the tasks file
@@ -117,8 +121,12 @@ You do this yourself, with no one to hand it to. Follow the coordinator rules:
   A line with no `model` or `effort` segment (an older tasks file): leave that flag off, so the
   folder's worker default applies, and tell the user.
 - Resolve each `repo` to a folder. A relative path is relative to the spec folder. No `repo`
-  segment: use the spec folder if it is a git repo; otherwise ask the user for the repo and wait
-  before creating that task.
+  segment: use the spec folder if it is a git repo; otherwise ask the user for the repo and do not
+  create that task until they answer (see "Waiting tasks").
+- Before the FIRST `herdr-task add`, check that EVERY prompt file is non-empty
+  (`test -s "$TMP/task-<n>.md"`), because `--prompt-file` accepts an empty file without complaint.
+  If any is empty, stop, say which, and create nothing. Checking all of them first means a re-run
+  never adds a task twice.
 - Check `herdr-task config --json` once per folder. If the project has no readable prefix set,
   mention it to the user. Never change settings without being asked.
 - If the worker CLI (`settings.worker.agent` in that config) is not Claude, leave out `--model`
@@ -157,6 +165,19 @@ the terminal before doing anything, and never send the prompt twice blind.
 In a terminal in auto mode there is no edit window: to change a queued task's model or effort, run
 `herdr-task edit <ID> --model <alias> --effort <level>`.
 
+#### Waiting tasks
+
+A task with no repo, when the spec folder is not a git repo, is not created until the user answers.
+Meanwhile:
+
+- its plan section's `**Repo:**` field reads `needs repo`;
+- its tasks line has the segment `needs repo` (after `repo` in the segment list) and no ID;
+- tasks that come `after` it are held, because `--after` needs its ref; the other tasks are added
+  and started as usual.
+
+When the user answers: put the repo in the plan field and on the line, drop the `needs repo`
+segment, create the task, write its ID back, and then create the tasks held behind it.
+
 ### 7. Write the IDs back
 
 After the tasks exist, edit the tasks file so each line carries its ID and `after` edges, keeping
@@ -177,7 +198,6 @@ By default, don't ask the user to confirm each task. Show the plan in your reply
 tasks. Ask first only in these cases:
 
 - the user explicitly asks to approve each task, or the plan, before dispatch;
-- the spec has no Jira ID in its name and the user hasn't said whether there is one;
 - an open question in the spec changes which tasks exist;
 - a task has no repo and the spec folder is not a git repo;
 - the plan gives `max` to more than one task, or Opus to more than half its tasks.
@@ -272,7 +292,8 @@ Spec: [[<prefix>-spec]] · Tasks: [[<prefix>-tasks]]
 
 ## Tasks
 
-### Task 1: <title>
+### Task 1
+**Title:** <title>
 **Description:** <one paragraph>
 **Acceptance criteria:**
 - [ ] <testable condition>
@@ -338,15 +359,16 @@ returns.
 
 specd reads these lines, so keep to this grammar exactly.
 
-- A line is `- [ ] [[<prefix>-plan#Task n]]` followed by segments, each preceded by ` · `.
+- A line is `- [ ] [[<prefix>-plan#Task <n>]]` followed by segments, each preceded by ` · `.
 - A segment is one of:
   - the ID, matching `^[A-Z][A-Z0-9]*-\d+$` (`HS2-22`);
   - `after <ID>[, <ID>]`;
   - `repo <path>`;
   - `model <alias>` (`haiku`, `sonnet` or `opus`);
-  - `effort <level>` (`low`, `medium`, `high`, `xhigh` or `max`).
+  - `effort <level>` (`low`, `medium`, `high`, `xhigh` or `max`);
+  - `needs repo`: the task waits for the user to name a repo (see "Waiting tasks").
 - Order does not matter, every segment is optional, and unknown segments are ignored, so old tasks
-  files still parse. Write them in the order shown: ID, `after`, `repo`, `model`, `effort`.
+  files still parse. Write them in the order shown: ID, `after`, `repo`, `needs repo`, `model`, `effort`.
 
 ## Common rationalizations
 
@@ -373,5 +395,8 @@ Before saying you're done, confirm:
       the worker CLI is not Claude
 - [ ] Every brief stands alone, says follow `specd-build`, names the spec and plan only as source
       not readable from the worktree, and ends with `herdr-task ready` without merging
+- [ ] A waiting task (no repo, spec folder not a git repo) has `needs repo` in its plan `**Repo:**`
+      field and on its tasks line with no ID, was not created, and its `after` dependents were held
+      while the other tasks were added and started
 - [ ] Every returned task ID is in the tasks file, and no status is recorded in it
 - [ ] Nothing was committed to a code repo, merged, accepted or marked done
