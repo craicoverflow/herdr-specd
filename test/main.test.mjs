@@ -148,14 +148,12 @@ test("a New spec request opens over an open spec; an Open request returns to the
   assert.equal(panel.selected, null);
 });
 
-test("a palette request closes the settings page instead of hiding behind it", async () => {
+test("a palette request opens the New spec form over an open spec", async () => {
   reset("specd");
   const dir = folder("place-settings", { files: TICKET });
   const panel = await open(dir, TICKET_ID);
-  panel.openSettings(cx);
   await paletteTab("specd: New spec");
   await panel.pollRequest(cx);
-  assert.equal(panel.settingsPage, false);
   assert.ok(panel.creating);
 });
 
@@ -294,35 +292,75 @@ test("every view renders at 280, 510 and 900px without throwing", async () => {
   v.newError = { message: `${TICKET_ID} is already used`, usedId: TICKET_ID };
   for (const w of widths) { v.viewW = w; at("new spec form with error", w); }
   v.creating = null;
-  await step(v, () => v.openSettings(cx));
-  for (const w of widths) { v.viewW = w; at("settings page", w); }
+  for (const folderProp of [dir, undefined]) {
+    H.setProps({ settings: true, folder: folderProp, overlay: "ov-s" });
+    const s = new Specd();
+    s.init({}, cx);
+    await settle();
+    for (const w of widths) { s.viewW = w; assert.doesNotThrow(() => s.render(cx), `settings at ${w}`); }
+  }
+  H.setProps({});
 });
 
-test("settings page: opens from the list and from a review, Save keeps the diagram settings, Back returns to where it came from", async () => {
+// The settings overlay is this mod started with props.settings (+ props.folder); open() builds one.
+async function settingsOverlay(dir) {
+  H.setProps({ settings: true, folder: dir, overlay: "ov-s" });
+  const s = new Specd();
+  s.init({}, cx);
+  await settle();
+  s.render(cx);
+  H.setProps({});
+  return s;
+}
+
+test("the settings command opens the overlay with the folder; the list and review headers have no gear", async () => {
   const dir = folder("settings", { files: NATIVE });
   const v = await open(dir, "streaks");
   await settle();
   await v.reload();
-  // from the review
-  assert.equal(v.selected, "streaks");
-  await step(v, () => v.openSettings(cx));
-  assert.equal(v.settingsPage, true);
-  v.mmdcInput.set_value("/opt/mmdc");
-  v.puppeteerInput.set_value("/opt/pp.json");
-  await step(v, () => v.saveDiagramSettings(cx));
-  assert.deepEqual([v.diagrams.settings.mmdc, v.diagrams.settings.puppeteer], ["/opt/mmdc", "/opt/pp.json"]);
-  await step(v, () => v.closeSettings(cx));
-  assert.equal(v.settingsPage, false);
-  assert.equal(v.selected, "streaks", "Back returns to the spec, not the list");
-  assert.ok(v.spec);
-  // from the list, via the dev command
-  await step(v, () => v.back());
-  assert.equal(v.selected, null);
+  journal.length = 0;
   await step(v, () => v.command("settings", cx));
-  assert.equal(v.settingsPage, true);
-  await step(v, () => v.closeSettings(cx));
-  assert.equal(v.selected, null);
-  assert.equal(v.settingsPage, false);
+  assert.deepEqual(journal.filter((e) => e.type === "openOverlay").map((e) => e.spec),
+    [{ mod: "specd", kind: "dialog", frame: "none", width: 860, height: 0.92, props: { settings: true, folder: dir } }]);
+  assert.equal(v.settingsPage, undefined, "no in-panel settings state");
+  assert.equal(v.openSettings.length, 0);
+  // Elements are inert here, so check the views' source: no gear, and nothing that opens the page in the panel.
+  for (const f of ["ui/list.js", "ui/document.js", "main.js"]) {
+    const src = fs.readFileSync(new URL(`../mods/specd/${f}`, import.meta.url), "utf8");
+    assert.doesNotMatch(src, /⚙|gear|onSettings|settingsPage|closeSettings\(cx\)/, f);
+  }
+  await step(v, () => v.back());
+});
+
+test("settings overlay: Save keeps the diagram settings, Close closes the overlay", async () => {
+  const dir = folder("settings-ov", { files: NATIVE });
+  const s = await settingsOverlay(dir);
+  assert.equal(s.settingsOnly, true);
+  assert.equal(s.folder, dir);
+  s.mmdcInput.set_value("/opt/mmdc");
+  s.puppeteerInput.set_value("/opt/pp.json");
+  await step(s, () => s.saveDiagramSettings(cx));
+  assert.deepEqual([s.diagrams.settings.mmdc, s.diagrams.settings.puppeteer], ["/opt/mmdc", "/opt/pp.json"]);
+  assert.equal(s.settingsSaved, true);
+  H.setProps({ overlay: "ov-s" });
+  journal.length = 0;
+  s.closeSettings();
+  assert.deepEqual(journal.filter((e) => e.type === "closeOverlay"), [{ type: "closeOverlay", id: "ov-s" }]);
+  H.setProps({});
+});
+
+test("settings overlay: renders with and without props.folder; the override editors exist only with a folder", async () => {
+  const dir = folder("settings-fol", { files: NATIVE });
+  const withF = await settingsOverlay(dir);
+  const noF = await settingsOverlay(undefined);
+  assert.equal(noF.folder, null);
+  assert.doesNotThrow(() => { withF.render(cx); noF.render(cx); });
+  // With no folder an override can't be saved: the user default still can.
+  noF.agentInputs.worker.folder.set_value("x");
+  await step(noF, () => { pending.push(noF.saveAgent("worker", "folder", cx)); });
+  assert.match(noF.agentStatus.worker.error, /no folder/);
+  const src = fs.readFileSync(new URL("../mods/specd/ui/settings.js", import.meta.url), "utf8");
+  assert.match(src, /hasFolder \? \[/);
 });
 
 test("agents settings: user default and folder override save, merge, reset", async () => {
@@ -333,9 +371,7 @@ test("agents settings: user default and folder override save, merge, reset", asy
     fs.mkdirSync(`${dir}/.specd`, { recursive: true });
     const cfgPath = `${dir}/.specd/config.json`;
     fs.writeFileSync(cfgPath, JSON.stringify({ models: { worker: "opus" } }));
-    const v = await open(dir, TICKET_ID);
-    await settle(); await v.reload();
-    await step(v, () => v.openSettings(cx));
+    const v = await settingsOverlay(dir);
     const { user, folder: fol } = v.agentInputs.worker;
     // user default -> localStorage
     user.set_value("Be kind.");
@@ -365,7 +401,7 @@ test("agents settings: user default and folder override save, merge, reset", asy
     assert.equal(fol.value(), "Mine.");
     assert.deepEqual(JSON.parse(fs.readFileSync(cfgPath, "utf8")), { models: { worker: "sonnet" } });
     // reopening reads the file again, then saving works
-    await step(v, () => v.openSettings(cx));
+    await step(v, () => v.loadAgents(cx)); // reopening the overlay reads the file again
     fol.set_value("Mine.");
     await step(v, () => { pending.push(v.saveAgent("worker", "folder", cx)); });
     assert.deepEqual(JSON.parse(fs.readFileSync(cfgPath, "utf8")), { models: { worker: "sonnet" }, instructions: { worker: "Mine." } });
@@ -379,15 +415,14 @@ test("agents settings: a failed save keeps the typed text and says so", async ()
   globalThis.localStorage = { getItem: () => null, setItem() { throw new Error("storage full"); } };
   try {
     const dir = folder("agents-fail", { files: TICKET });
-    const v = await open(dir, TICKET_ID);
-    await step(v, () => v.openSettings(cx));
+    const v = await settingsOverlay(dir);
     v.agentInputs.coordinator.user.set_value("keep me");
     await step(v, () => { pending.push(v.saveAgent("coordinator", "user", cx)); });
     assert.match(v.agentStatus.coordinator.error, /storage full/);
     assert.equal(v.agentInputs.coordinator.user.value(), "keep me");
     fs.mkdirSync(`${dir}/.specd`, { recursive: true });
     fs.writeFileSync(`${dir}/.specd/config.json`, "{broken");
-    await step(v, () => v.openSettings(cx));
+    await step(v, () => v.loadAgents(cx)); // reopening the overlay reads the file again
     v.agentInputs.coordinator.folder.set_value("x");
     await step(v, () => { pending.push(v.saveAgent("coordinator", "folder", cx)); });
     assert.match(v.agentStatus.coordinator.error, /not valid JSON/);

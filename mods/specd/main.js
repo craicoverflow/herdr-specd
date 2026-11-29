@@ -53,6 +53,14 @@ export default class Specd extends View {
     // A natural-size diagram window is this same mod opened with a `diagram` prop: it shows the picture only.
     this.zoom = props()?.diagram ?? null;
     if (this.zoom) return;
+    // The settings overlay (the `settings` command) is this same mod opened with `settings`: it shows
+    // the settings page only. props.folder is the folder whose Agents override it edits (none: only the user default).
+    if (props()?.settings) {
+      this.settingsOnly = true;
+      this.folder = props()?.folder ?? null;
+      this.initSettings(cx);
+      return;
+    }
     // `specd: Open` starts this mod as an overlay (a palette entry runs one command): that copy shows
     // the panel, or opens a tab in a layout without one, then closes itself.
     if (isLauncher(props())) {
@@ -72,26 +80,6 @@ export default class Specd extends View {
     this.diagrams = new Diagrams();
     this.docW = 800;
     this.viewW = 900;
-    this.settingsPage = false; // the settings page is showing; Back returns to whatever was under it
-    this.settingsSaved = false;
-    this.mmdcInput = InputState.new({ placeholder: "mmdc" });
-    this.mmdcInput.set_value(this.diagrams.settings.mmdc);
-    this.puppeteerInput = InputState.new({ placeholder: "/path/to/puppeteer.json" });
-    this.puppeteerInput.set_value(this.diagrams.settings.puppeteer);
-    // Agents section: a user-default and a folder-override editor per role, saved shortly after typing stops.
-    this.agentInputs = {};
-    this.agentStatus = {};
-    this.agentTimers = {};
-    this.agentCfg = undefined; // the folder's config.json text as this page last read or wrote it
-    for (const role of ["coordinator", "worker"]) {
-      this.agentStatus[role] = { error: null, saved: false };
-      this.agentInputs[role] = {
-        user: InputState.new({ placeholder: "Used for every folder", multi_line: true }),
-        folder: InputState.new({ placeholder: "Only for this folder", multi_line: true }),
-      };
-      for (const scope of ["user", "folder"]) this.agentInputs[role][scope].on("change", (_e, cx) => this.agentTyped(role, scope, cx));
-    }
-    this.agentLoading = false;
     this.input = InputState.new({ placeholder: "Comment on the selection" });
     this.input.on("submit", (_e, cx) => this.add(cx));
     this.editInput = InputState.new({ placeholder: "Edit the comment" });
@@ -148,6 +136,32 @@ export default class Specd extends View {
         cx.notify();
       }
     });
+  }
+
+  // The settings overlay's state: the diagram fields and, per role, a user-default and a folder-override editor
+  // (saved shortly after typing stops).
+  initSettings(cx) {
+    this.settingsSaved = false;
+    this.diagrams = new Diagrams();
+    this.mmdcInput = InputState.new({ placeholder: "mmdc" });
+    this.mmdcInput.set_value(this.diagrams.settings.mmdc);
+    this.puppeteerInput = InputState.new({ placeholder: "/path/to/puppeteer.json" });
+    this.puppeteerInput.set_value(this.diagrams.settings.puppeteer);
+    // Agents section: a user-default and a folder-override editor per role, saved shortly after typing stops.
+    this.agentInputs = {};
+    this.agentStatus = {};
+    this.agentTimers = {};
+    this.agentCfg = undefined; // the folder's config.json text as this page last read or wrote it
+    for (const role of ["coordinator", "worker"]) {
+      this.agentStatus[role] = { error: null, saved: false };
+      this.agentInputs[role] = {
+        user: InputState.new({ placeholder: "Used for every folder", multi_line: true }),
+        folder: InputState.new({ placeholder: "Only for this folder", multi_line: true }),
+      };
+      for (const scope of ["user", "folder"]) this.agentInputs[role][scope].on("change", (_e, cx) => this.agentTyped(role, scope, cx));
+    }
+    this.agentLoading = false;
+    this.loadAgents(cx);
   }
 
   // Folder watch: reload as soon as something under .specd or the shown document's folder changes.
@@ -231,7 +245,6 @@ export default class Specd extends View {
     const r = takeRequest(shared("specd.request"), this.lastReq, Date.now());
     if (!r) return false;
     this.lastReq = r.at;
-    this.settingsPage = false;
     this.creating = null;
     this.newError = null;
     if (r.cmd === "open") {
@@ -258,17 +271,12 @@ export default class Specd extends View {
   saveDiagramSettings(cx) {
     this.diagrams.update({ mmdc: this.mmdcInput.value(), puppeteer: this.puppeteerInput.value() });
     this.settingsSaved = true;
-    this.renderDiagrams(cx);
     cx.notify();
   }
 
-  openSettings(cx) {
-    this.settingsPage = true;
-    this.settingsSaved = false;
-    this.mmdcInput.set_value(this.diagrams.settings.mmdc);
-    this.puppeteerInput.set_value(this.diagrams.settings.puppeteer);
-    this.loadAgents(cx);
-    cx.notify();
+  // Settings is an overlay (a copy of this mod with props.settings), not a page inside the panel.
+  openSettings() {
+    openOverlay({ mod: "specd", kind: "dialog", frame: "none", width: 860, height: 0.92, props: { settings: true, folder: this.folder } });
   }
 
   // Fill the Agents editors from storage and the folder's config.json. Setting a value fires
@@ -356,9 +364,8 @@ export default class Specd extends View {
     return appliesNote(role, resolveInstructions({ user: userInstructions(role), folder: folderInstructions(config, role) }));
   }
 
-  closeSettings(cx) {
-    this.settingsPage = false;
-    cx.notify();
+  closeSettings() {
+    closeOverlay(props().overlay);
   }
 
   watchDir() {
@@ -903,7 +910,7 @@ export default class Specd extends View {
     else if (c === "new") {
       this.creating = { folder: this.folder };
       await this.fillModels();
-    } else if (c === "settings") this.openSettings(cx);
+    } else if (c === "settings") this.openSettings();
   }
 
   // The width rule every view reads: the layout now, and the hook that keeps viewW current.
@@ -913,14 +920,14 @@ export default class Specd extends View {
     const t = theme();
     if (this.handedOff) return div().size_full().p(16).bg(t.background).text_color(t.muted ?? t.foreground).child("Opening specd…");
     if (this.zoom) return zoomView({ t, pic: this.zoom, onClose: () => closeOverlay(props().overlay) });
-    if (!this.folder) return div().size_full().p(16).bg(t.background).text_color(t.foreground).child("No folder: focus a terminal first");
-    if (this.settingsPage) {
+    if (this.settingsOnly) {
       return div().size_full().bg(t.background).text_color(t.foreground).child(
         settingsView({ t, mmdcInput: this.mmdcInput, puppeteerInput: this.puppeteerInput, saved: this.settingsSaved,
-          agents: ["coordinator", "worker"].map((role) => ({ role, ...this.agentInputs[role], ...this.agentStatus[role], applies: this.agentApplies(role) })),
+          hasFolder: !!this.folder, agents: ["coordinator", "worker"].map((role) => ({ role, ...this.agentInputs[role], ...this.agentStatus[role], applies: this.agentApplies(role) })),
           onNone: (role, cx) => this.noneForFolder(role, cx), onReset: (role, cx) => this.resetFolder(role, cx),
-          onSave: (cx) => this.saveDiagramSettings(cx), onBack: (cx) => this.closeSettings(cx), ...this.fit() }));
+          onSave: (cx) => this.saveDiagramSettings(cx), onBack: () => this.closeSettings(), ...this.fit() }));
     }
+    if (!this.folder) return div().size_full().p(16).bg(t.background).text_color(t.foreground).child("No folder: focus a terminal first");
     if (this.creating) {
       return div().size_full().bg(t.background).text_color(t.foreground).child(
         newView({ t, form: this.creating, inputs: this.newInputs, error: this.newError, busy: this.newBusy,
@@ -929,7 +936,7 @@ export default class Specd extends View {
     }
     if (this.selected == null) {
       return div().size_full().bg(t.background).text_color(t.foreground).child(
-        list({ t, specs: this.specs, errors: this.errors, onSettings: (cx) => this.openSettings(cx), onNew: (cx) => this.startNewForm(cx), onOpen: (id, cx) => cx.spawn(async (cx) => { await this.open(id); cx.notify(); }), ...this.fit() }));
+        list({ t, specs: this.specs, errors: this.errors, onNew: (cx) => this.startNewForm(cx), onOpen: (id, cx) => cx.spawn(async (cx) => { await this.open(id); cx.notify(); }), ...this.fit() }));
     }
     if (!this.spec) {
       return div().size_full().p(16).bg(t.background).text_color(t.muted).child(this.error ?? "Loading…");
@@ -952,7 +959,6 @@ export default class Specd extends View {
           onSize: (w, cx) => { if (Math.abs(w - this.docW) > 4) { this.docW = w; cx.notify(); } },
         },
         waiting: this.waitingProps(),
-        onSettings: (cx) => this.openSettings(cx),
         onBack: (cx) => cx.spawn(async (cx) => { await this.back(); cx.notify(); }) }));
   }
 

@@ -86,7 +86,7 @@ export const notify = (...a) => journal.push({ type: "notify", args: a });
 export const nextCommand = () => new Promise(() => {}); // no dev commands: the loop parks here
 // Refused like a watch over the limit, so a watch loop ends at once; the call is recorded.
 export async function watchFolder(dir) { journal.push({ type: "watch", dir }); throw new Error("test/support/herdr.mjs: no folder watching"); }
-export const openOverlay = () => {};
+export const openOverlay = (spec) => { journal.push({ type: "openOverlay", spec }); };
 export const closeOverlay = (id) => { journal.push({ type: "closeOverlay", id }); };
 export const checking = () => false;
 export async function pickFiles() { throw new Error("test/support/herdr.mjs: pickFiles needs a person"); }
