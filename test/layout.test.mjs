@@ -29,6 +29,12 @@ test("no Artifacts stack or art-* mod", () => {
   }
 });
 
+test("the tab bar is tabs-specd, not tabs-tasks, and the layout keeps cloned_from shepherdr", () => {
+  assert.deepEqual(byId("tabs").content, { mod: "tabs-specd" });
+  assert.ok(!JSON.stringify(layout).includes("tabs-tasks"));
+  assert.equal(layout.cloned_from?.name, "shepherdr");
+});
+
 test("tasks stack and a specd block after it in panel-body; active stays tasks", () => {
   const body = byId("panel-body");
   const kids = body.children.map((c) => c.id);
@@ -72,6 +78,8 @@ test("sizes, sidebar and tabs match shepherdr.json when it exists", { skip: !exi
   // The live shepherdr.json carries run-time state: terminal ids, hidden flags, per-task terminal views.
   const norm = (n) => {
     const { hidden, ...rest } = n; // eslint-disable-line no-unused-vars
+    // The other intended difference: the tab bar is tabs-specd here, tabs-tasks in shepherdr.
+    if (rest.content?.mod === "tabs-tasks") rest.content = { ...rest.content, mod: "tabs-specd" };
     if (rest.content?.terminal) rest.content = { terminal: "*" };
     // Blocks Herdr adds at run time: a task's browser view, and any block that holds a terminal.
     if (rest.children) rest.children = rest.children.filter((c) => !/-browser-view$/.test(c.id) && !c.content?.terminal).map(norm);
@@ -107,6 +115,8 @@ test("link installs layouts and mods; --remove leaves pre-existing files byte-id
     mkdirSync(join(home, "layouts"), { recursive: true });
     mkdirSync(join(home, "mods/tasks"), { recursive: true });
     mkdirSync(join(home, "mods/pane-chat"), { recursive: true });
+    mkdirSync(join(home, "mods/tabs-tasks"), { recursive: true });
+    writeFileSync(join(home, "mods/tabs-tasks/mod.json"), "{}");
     writeFileSync(join(home, "layouts/shepherdr.json"), '{"id":"root"}\n');
     writeFileSync(join(home, "layouts/win98.svg"), "<svg/>");
     writeFileSync(join(home, "mods/tasks/mod.json"), "{}");
@@ -118,6 +128,8 @@ test("link installs layouts and mods; --remove leaves pre-existing files byte-id
     assert.ok(existsSync(join(home, "layouts/specd.json")));
     assert.ok(existsSync(join(home, "layouts/specd.svg")));
     assert.ok(existsSync(join(home, "mods/specd/mod.json")));
+    assert.ok(existsSync(join(home, "mods/tabs-specd/main.js")));
+    assert.ok(existsSync(join(home, "mods/tabs-specd/core/menus.js")));
     r = link(home); // idempotent
     assert.equal(r.status, 0, r.stderr);
 
@@ -126,11 +138,41 @@ test("link installs layouts and mods; --remove leaves pre-existing files byte-id
     assert.ok(!existsSync(join(home, "layouts/specd.json")));
     assert.ok(!existsSync(join(home, "layouts/specd.svg")));
     assert.ok(!existsSync(join(home, "mods/specd")));
-    assert.deepEqual(files(home), before);
+    assert.ok(!existsSync(join(home, "mods/tabs-specd")));
+    assert.deepEqual(files(home), before); // tabs-tasks, tasks, pane-chat and the rest untouched
   } finally { rmSync(home, { recursive: true, force: true }); }
 });
 
 test("--remove on an empty home is a no-op that succeeds", () => {
   const home = mkdtempSync(join(tmpdir(), "specd-home-"));
   try { assert.equal(link(home, "--remove").status, 0); } finally { rmSync(home, { recursive: true, force: true }); }
+});
+
+// ---- the tabs-specd mod (a clone of tabs-tasks)
+const tabsDir = join(root, "mods/tabs-specd");
+const tabsMain = readFileSync(join(tabsDir, "main.js"), "utf8");
+
+test("tabs-specd names its upstream in a header and in mod.json", () => {
+  assert.match(tabsMain.split("\n").slice(0, 3).join("\n"), /tabs-tasks 0\.1\.11.*Shepherdr 0\.1\.18/);
+  const mod = JSON.parse(readFileSync(join(tabsDir, "mod.json"), "utf8"));
+  assert.deepEqual(mod.cloned_from, { name: "tabs-tasks", version: "0.1.11" });
+  assert.equal(mod.place, "none");
+});
+
+test("tabs-specd panel buttons: Files, Changes, Tasks, Specs; no Artifacts", () => {
+  const buttons = [...tabsMain.matchAll(/panelButton\("(\w+)", "(\w+)"/g)].map((m) => [m[1], m[2]]);
+  assert.deepEqual(buttons, [["files", "Files"], ["changes", "Changes"], ["tasks", "Tasks"], ["specd", "Specs"]]);
+  assert.ok(!/artifacts/i.test(tabsMain.replace(/^\/\/.*$/gm, "")), "no artifacts reference outside comments");
+  assert.ok(!existsSync(join(tabsDir, "addons.js")));
+  assert.match(tabsMain, /enabled = \[[^\n]*"tasks", "specd"\]/);
+  assert.ok(existsSync(join(tabsDir, "specs.svg")));
+});
+
+test("tabs-specd handles its own command names, and keeps the background work", () => {
+  const inbox = readFileSync(join(tabsDir, "inbox.js"), "utf8");
+  assert.ok(!inbox.includes("tabs-tasks."));
+  assert.ok(inbox.includes("tabs-specd.inbox") && inbox.includes("tabs-specd.alert-"));
+  for (const c of ["newspace", "newspace-local", "newspace-on", "coordinator", "inbox", "alert-"]) assert.ok(tabsMain.includes(`"${c}"`), c);
+  for (const f of ["watchService(cx)", "startBridge(cx)", "startTick(cx)", "startInbox(cx)", "sweep()"]) assert.ok(tabsMain.includes(f), f);
+  assert.ok(!tabsMain.includes('"mods/tabs-tasks') && !tabsMain.includes("mods/tabs-tasks/"));
 });
