@@ -31,11 +31,13 @@ colors, a header and a body.
   toggle after round 1, a diagram settings popover). The document in a scrolling column, split into
   pieces at every heading and around code and mermaid fences. Beside it (under it when the panel is
   narrow): **SELECTION**, **PENDING COMMENTS · n**, **LAST ROUND · n** (read-only cards tagged
-  `anchored`, `moved?` or `outdated`), **Submit n comments** and **Approve spec / Approve plan** (Approve plan asks the plan agent to create and start the tasks)
+  `anchored`, `moved?` or `outdated`), **Submit n comments** and **Approve spec / Approve plan** (Approve plan asks the Assistant to create and start the tasks)
   (disabled with the reason under it).
 - **Margin marks** in rounds 2+: `NEW` or `CHANGED`.
 - **Build**: tasks grouped by repo with their Herdr state and `n/m done`, read from the tasks file and `herdr-task`.
-- **Settings**: Agents instructions for workers and coordinators.
+- **Specs tab**: the panel button after Tasks (the layout's tab bar, `tabs-specd`). It opens the spec list.
+- **Settings**: the specd settings page, from **⚙ Settings** in the spec list or a review, or the footer's **specd** row (`workspace-chrome-specd`). Two sections: Agents (instructions for workers and coordinators) and Diagrams.
+- **Shepherdr's settings**: not on this page. Switch to the `shepherdr` layout (`herdr-app do layout.switch '{"name":"shepherdr"}'`) and open them there.
 
 ## How it behaves
 
@@ -47,7 +49,7 @@ colors, a header and a body.
   input; Enter adds. A selection never crosses two pieces.
 - **Submit** sends one numbered message to the owner agent with `hc send`; if the owner's terminal is
   gone it opens a new agent tab whose first message is the review. The round is saved.
-- **Approve spec** is disabled with pending comments. It starts the plan agent with `/specd-plan`.
+- **Approve spec** is disabled with pending comments. With none, it asks which Assistant to use, then sends it `/specd-plan`; specd starts no agent of its own. The picker lists open agents grouped by space (the spec's space first, `<space> · <tab> · <agent>`).
 - **Status** comes from `herdr-task`, never from the tasks file. Build polls every 10 s only while
   the window is visible.
 - **Diagrams**: source and a spinner, then a PNG; a failure or missing `mmdc` leaves the source with
@@ -63,6 +65,7 @@ colors, a header and a body.
 - `mods/specd/` (`mod.json`, `main.js`, `core/` pure logic, `io/`, `ui/`): palette entries
   `specd: Open` and `specd: New spec`. `mods/pane-specd/`: the Terminal-first agent header.
 - `layouts/specd.json`, `layouts/specd.svg`: Shepherdr's layout with specd in the right stack.
+- `mods/tabs-specd/` (clone of `tabs-tasks`, the tab bar with the Specs button), `mods/workspace-chrome-specd/` (clone of `workspace-chrome-shepherdr`, the footer with the specd row), `mods/pane-specd/` (the agent header). Each clone's header names its upstream mod and version; changes sit in `specd:` blocks.
 - Programs run: `herdr-task` (add, start, list), `hc` (send, read), `mmdc` (mermaid-cli,
   `-p <puppeteer.json> -q -i in -o out -s 2 -b transparent -t dark|default`), `claude` (to start
   agents).
@@ -107,7 +110,7 @@ Cursor) and `~/.codex/skills` (Codex). Re-run it after pulling.
 
 ## Done when
 
-- `npm test` passes and `herdr-app check mods/specd` passes.
+- `npm test` passes and `herdr-app check` passes on `mods/specd`, `mods/tabs-specd` and `mods/workspace-chrome-specd`.
 - `sh scripts/link.sh` from a clean `HOME` lists `specd-build`, `specd-interview`, `specd-plan`,
   `specd-review` and `specd-spec` under both `~/.claude/skills` and `~/.codex/skills`, and
   `--remove` takes them out again.

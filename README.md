@@ -5,9 +5,11 @@ to a spec, a plan and Herdr tasks, and a Herdr mod that lets you review the spec
 pull request and watch the tasks build.
 
 - **The skills** (`skills/`) are the workflow. They work in Claude Code, Codex and Cursor.
-- **The `specd` mod** is the panel: a spec list, a review view, live task status.
-- **The `specd` layout** is Shepherdr's task layout with specd in the right panel in place of
-  Artifacts, and agents opening in Terminal instead of Chat.
+- **The `specd` mod** is the panel: the Specs list, the review view, live task status and the
+  settings page.
+- **The `specd` layout** is Shepherdr's task layout with specd's **Specs** tab in the right panel in
+  place of Artifacts, and agents opening in Terminal instead of Chat. Its chrome is made of clones
+  (see [The specd layout's mods](#the-specd-layouts-mods)).
 
 ![The specd layout: your agent on the left, a spec under review on the right](docs/screenshots/layout-hero.png)
 
@@ -46,11 +48,11 @@ set.
 
 ```sh
 git clone https://github.com/craicoverflow/herdr-specd && cd herdr-specd
-sh scripts/link.sh                                     # install the mod, the layout and the skills
+sh scripts/link.sh                                     # install the mods, the layout and the skills
 herdr-app do layout.switch '{"name":"specd"}'          # switch to the specd layout
 ```
 
-`link.sh` copies the mod and layout into `~/.config/herdr-app` and symlinks each `skills/*/` into
+`link.sh` copies the mods and layout into `~/.config/herdr-app` and symlinks each `skills/*/` into
 `~/.claude/skills` (read by Claude Code and Cursor) and `~/.codex/skills` (Codex). The symlinks
 point into your clone, so editing a skill there changes it everywhere. A real folder with the same
 name is never overwritten: it is reported and `link.sh` exits 1 after doing the rest.
@@ -65,13 +67,13 @@ claude plugin install herdr-specd@herdr-specd
 or `/plugin marketplace add …` and `/plugin install …` inside Claude Code. Use one install method,
 not both.
 
-Then pick specd from the panel icons at the top right and click **New spec…**. Step by step, with
-what you should see: [Install guide](docs/guides/install.md).
+Then pick **Specs** from the panel buttons at the top right and click **New spec…**. Step by step,
+with what you should see: [Install guide](docs/guides/install.md).
 
 ## The main flows
 
-**The specd panel.** Your specs (every `specs/*-spec.md`), their phase, pending comments and task
-counts.
+**The Specs panel.** Your specs (every `specs/*-spec.md`), their phase, pending comments and task
+counts. **New spec…** and **Adopt spec…** are at the top, **Settings** at the top right.
 
 ![The specd panel's spec list](docs/screenshots/specd-panel-list.png)
 
@@ -81,16 +83,49 @@ spec](docs/guides/review.md).
 
 ![A spec under review in the panel](docs/screenshots/review-510px.png)
 
-**Plan and tasks.** Specs, plans and tasks files live in the spec folder (for example a personal wiki), never in a code repo; each task names its `repo`. `specd-plan` picks a model (Haiku, Sonnet 5.5 or Opus 5.5) and an effort per task. **Approve spec** starts the plan agent, which writes the files and stops; **Approve plan** asks it to create and start the tasks. `specd: Open` shows specd in the right panel. Guide: [The plan agent dispatches](docs/guides/dispatch.md).
+**Approve spec hands off to an Assistant.** With no pending comments, **Approve spec** does not start
+an agent of its own. It asks you which Assistant should write the plan, then sends it the request
+with `/specd-plan`. The Assistant writes the plan and the tasks files and stops. **Approve plan**
+asks the same Assistant to create and start the tasks.
 
-**Agents settings.** Instructions for the workers and coordinators specd starts: your default, or an
-override per folder. Guide: [Agent instructions](docs/guides/agents.md).
+The picker lists the agents you have open, grouped by space: the spec's own space first, then
+**Other spaces**. Each row reads `<space> · <tab> · <agent>`, and the Assistant the spec already has
+is selected. An agent that has closed is left out.
+
+**Plan and tasks.** Specs, plans and tasks files live in the spec folder (for example a personal wiki), never in a code repo; each task names its `repo`. `specd-plan` picks a model (Haiku, Sonnet 5.5 or Opus 5.5) and an effort per task. `specd: Open` shows specd in the right panel. Guide: [The plan agent dispatches](docs/guides/dispatch.md).
+
+**Settings.** The specd settings page has two sections, **Agents** and **Diagrams**. Open it with
+**⚙ Settings** in the Specs list or in a spec's review, or with the **specd** row in the footer
+(it opens for the active space's folder). **Agents** holds the instructions for the workers and
+coordinators specd starts: your default, or an override per folder. Guide: [Agent instructions](docs/guides/agents.md).
 
 ![Settings, Agents section](docs/screenshots/agents-settings.png)
+
+**Shepherdr's settings.** specd's settings page is not Shepherdr's. To reach Shepherdr's own
+settings, switch to its layout and open them there, then switch back:
+
+```sh
+herdr-app do layout.switch '{"name":"shepherdr"}'      # Shepherdr's layout, with its own settings
+herdr-app do layout.switch '{"name":"specd"}'          # back to specd
+```
 
 **Terminal header.** In the layout, agents open in Terminal, with Chat one click away.
 
 ![Agent header with the Chat and Terminal switch](docs/screenshots/terminal-header.png)
+
+## The specd layout's mods
+
+The layout is built from four mods. Only `specd` is specd's own code; the other three are clones
+of Shepherdr's mods, so they follow Shepherdr's look. Each clone's header names the upstream mod
+and version it came from, and its changes sit in marked `specd:` blocks; everything else is the
+upstream file.
+
+- **`specd`**: the panel (the Specs list, review, Build, the settings page and the agent picker).
+- **`tabs-specd`**: a clone of `tabs-tasks`, the tab bar. Its panel buttons are Files, Changes, Tasks
+  and **Specs**, with no Artifacts button. Its commands are `tabs-specd.<command>`.
+- **`workspace-chrome-specd`**: a clone of `workspace-chrome-shepherdr`, the footer. It keeps Herdr's
+  Settings row and adds a **specd** row; the Shepherdr and Add machine rows are gone.
+- **`pane-specd`**: the agent header, with the Chat | Terminal switch.
 
 ## What the mod does
 
@@ -99,8 +134,8 @@ override per folder. Guide: [Agent instructions](docs/guides/agents.md).
 
   ![Round 2 with NEW marks and a sequence diagram](docs/screenshots/round-2.png)
 - **Diagrams.** Mermaid fences render as pictures (click one to open it full size).
-- **Phases.** A spec goes `spec → plan → build → done`. Approving the spec starts the plan agent with
-  `/specd-plan`. Workers get `specd-build` in their first message.
+- **Phases.** A spec goes `spec → plan → build → done`. Approving the spec sends the Assistant you
+  pick `/specd-plan`. Workers get `specd-build` in their first message.
 - **Live task status.** The Build view reads the tasks file and lists each task with Herdr's state, polled every 10 s
   while the window is visible.
 
@@ -121,10 +156,11 @@ Outside the `specd` layout specd still works: it opens as a tab. Palette (`⌘�
 
 specd runs `herdr-task` (Shepherdr), `hc` (to message agents) and `mmdc`; it reads and writes
 `specs/`, `plans/` and `.specd/` in the folder you open it in, and reads Claude Code's session
-transcript (read only) to see whether the plan agent is in auto mode. It makes no network requests
-of its own. `link.sh` writes into `~/.config/herdr-app/` (`layouts/specd.*`, `mods/specd`,
-`mods/pane-specd`) and the specd skill symlinks in `~/.claude/skills` and `~/.codex/skills`, and
-nothing else; `sh scripts/link.sh --remove` takes exactly those out again.
+transcript (read only) to see whether the Assistant is in auto mode. It makes no network requests
+of its own. `link.sh` writes into `~/.config/herdr-app/` (`layouts/specd.*`, and `mods/specd`,
+`mods/pane-specd`, `mods/tabs-specd` and `mods/workspace-chrome-specd`) and the specd skill symlinks
+in `~/.claude/skills` and `~/.codex/skills`, and nothing else; `sh scripts/link.sh --remove` takes
+exactly those out again.
 
 ## Guides
 
@@ -156,11 +192,12 @@ run **specd: Open**: `SHOP-42-saved-carts` is in the list. Open it and comment o
 
 ```sh
 npm test          # node --test, no Herdr needed
-npm run check     # herdr-app check mods/specd
+npm run check     # herdr-app check on mods/specd, mods/tabs-specd and mods/workspace-chrome-specd
 npm run link      # same as sh scripts/link.sh
 ```
 
-Mod rule: never start async work from `render()`. The design is in
+Mod rule: never start async work from `render()`. The clones' changes are marked `specd:`, so a
+re-clone of an upstream mod keeps them in view. The design is in
 [specs/specd-mvp-spec.md](specs/specd-mvp-spec.md) and
 [specs/specd-layout-spec.md](specs/specd-layout-spec.md) (specd was built with its own workflow);
 [test/e2e.md](test/e2e.md) records what was checked by hand.
