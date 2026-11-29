@@ -13,7 +13,7 @@ const F = await import("../mods/specd/io/files.js");
 test("specName: the filename minus -spec.md; any other file is null", () => {
   assert.equal(specName("specs/HS2-18-clean-home-guides-spec.md"), "HS2-18-clean-home-guides");
   assert.equal(specName("specd-skills-spec.md"), "specd-skills");
-  for (const f of ["specs/notes.md", "specs/OLD-1.md", "specs/spec.md", "specs/x-plan.md", "specs/x-spec.md.bak"]) assert.equal(specName(f), null, f);
+  for (const f of ["spec.md", "specs/notes.md", "specs/OLD-1.md", "specs/x-plan.md", "specs/x-spec.md.bak"]) assert.equal(specName(f), null, f);
 });
 
 test("jiraOf: a leading key such as PROJ-123 or HS2-18, only before a dash or the end", () => {
