@@ -15,7 +15,7 @@ export const OTHER_SPACES = "Other spaces";
  * claimed). `owner` is the recorded live owner's terminal: it sorts first in its group and is
  * preselected; with no owner, a lone agent in the spec's space is preselected.
  *
- * Each row: { terminal, tab, space, label: "<space> · <tab> · <agent>", group, other, selected }.
+ * Each row: { terminal, tab, space, label: "<space> · <tab> · <agent>", where: "<space> · <tab>", group, other, selected }.
  * `group` is the heading (the spec's space name, or "Other spaces"; "" when no space is known).
  */
 export function agentChoices({ panes, spaces, folder, focused, skip, owner }) {
@@ -39,6 +39,7 @@ export function agentChoices({ panes, spaces, folder, focused, skip, owner }) {
       return {
         terminal: p.terminal, tab: p.tab, space: space?.id ?? null,
         label: [space?.name, tab, kind].filter(Boolean).join(" · ") || String(p.terminal),
+        where: [space?.name, tab].filter(Boolean).join(" · ") || String(p.terminal),
         group: home.size ? (other ? OTHER_SPACES : homeName) : "", other, selected: false,
       };
     });

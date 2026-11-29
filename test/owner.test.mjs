@@ -36,6 +36,7 @@ test("agentChoices: the spec's space comes first, then other spaces, each row <s
   assert.deepEqual(rows.map((c) => c.other), [false, false, true]);
   assert.deepEqual(at({ folder: "/code/docs/" }).map((c) => c.terminal), ["t4", "t1", "t3"]);
   assert.equal(rows[0].tab, "tb1");
+  assert.deepEqual(rows.map((c) => c.where), ["herdr · plan", "herdr · build", "docs · write"]);
 });
 
 test("agentChoices: a row with no agent kind reads <space> · <tab>", () => {
