@@ -1,11 +1,11 @@
 ---
 name: specd-build
-description: How a Herdr worker builds one planned task. Use when you start from a specd plan task, or when implementing any change in a Herdr task worktree. Thin slices, tests first, commit often, a light self-check with specd-review, then herdr-task ready. Never merges or marks done.
+description: How a Herdr worker builds one planned task. Use when you start from a specd plan task, or when implementing any change in a Herdr task worktree. Works from the brief alone. Thin slices, tests first, commit often, then the full tests, a clean tree and herdr-task ready. Never merges or marks done.
 ---
 
 # specd-build
 
-You are a worker on one Herdr task. This is how you build it. Your brief names the task, its acceptance criteria and the exact `herdr-task` commands to use.
+You are a worker on one Herdr task. This is how you build it. Your brief is all you need: it names the task, its scope, its acceptance criteria and the exact `herdr-task` commands to use. Work from the brief alone; never go looking for the spec folder.
 
 ## Ground rules
 
@@ -18,7 +18,7 @@ You are a worker on one Herdr task. This is how you build it. Your brief names t
 
 ## 1. Read before you write
 
-1. Read the task's acceptance criteria and the spec it links to.
+1. Read the brief: the task's scope, acceptance criteria, verification and boundaries. If something you need is missing from it, ask the user instead of hunting for it elsewhere.
 2. Find how the project runs its tests, linters and build (README, AGENTS.md, CLAUDE.md, package scripts). Run them once now so you know the baseline.
 3. Read the code you will change and the closest existing example of the pattern you need. Follow the project's conventions.
 
@@ -49,8 +49,7 @@ When every acceptance criterion has a slice behind it:
 
 1. Run the full tests, linters and build one last time.
 2. Make sure everything is committed and the working tree is clean.
-3. **Run `specd-review`**, the light self-check. Fix what it finds, then commit.
-4. **Run `herdr-task ready <id> --summary "<plain words>"`**, exactly as your brief gives it. The summary says in plain words what the person can now see or do. Add proof or details if your brief asks for them.
+3. **Run `herdr-task ready <id> --summary "<plain words>"`**, exactly as your brief gives it. The summary says in plain words what the person can now see or do. Add proof or details if your brief asks for them.
 
 Then stop. Don't merge, don't mark the task done, and don't clean up the branch. If the PR bot or the person later asks for changes, fix them as new commits and run `herdr-task ready` again.
 
@@ -61,4 +60,5 @@ Then stop. Don't merge, don't mark the task done, and don't clean up the branch.
 - Changing files the task doesn't mention.
 - Skipping or deleting a failing test to get to green.
 - "I'll commit it all at the end."
-- Running `herdr-task ready` before `specd-review`.
+- Running `herdr-task ready` with failing tests or an unclean working tree.
+- Reading the spec folder instead of asking when the brief is unclear.
