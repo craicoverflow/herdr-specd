@@ -34,23 +34,6 @@ export function folder(name, { files = {}, from, repos = ["."] } = {}) {
 export const tasks = () => { try { return JSON.parse(fs.readFileSync(process.env.SPECD_TEST_TASKDB, "utf8")).tasks; } catch { return []; } };
 export const clearTasks = () => fs.rmSync(process.env.SPECD_TEST_TASKDB, { force: true });
 
-/** A model that answers `answer` (a list, or a function of the prompt returning { ok, json | error }); counts calls, keeps prompts. */
-export function fakeLlm(answer) {
-  const f = async ({ prompt }) => {
-    f.calls++;
-    f.prompts.push(prompt);
-    return typeof answer === "function" ? answer(prompt) : { ok: true, json: { items: answer } };
-  };
-  f.calls = 0;
-  f.prompts = [];
-  f.last = () => f.prompts.at(-1) ?? "";
-  return f;
-}
-
-/** One decomposed item. */
-export const item = (id, title, deps = [], extra = {}) =>
-  ({ id, title, kind: "task", repo: ".", deps, done: false, source: { file: "plans/streaks-plan.md", startLine: 1, endLine: 3 }, ...extra });
-
 const front = (type, name, extra = "") => `---\ntype: ${type}\njira:\ntitle: ${name}\nstatus: draft\ncreated: 2026-11-29\n${extra}---\n\n`;
 
 /** A small spec with its plan and tasks, in the layout: specs/<name>-spec.md, plans/<name>-plan.md, plans/<name>-tasks.md. */

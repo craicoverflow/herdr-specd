@@ -4,7 +4,7 @@ import "./support/register.mjs";
 import { test, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { setup, folder, fakeLlm, item, tasks, clearTasks, NATIVE, TICKET, TICKET_ID } from "./support/folder.mjs";
+import { setup, folder, tasks, clearTasks, NATIVE, TICKET, TICKET_ID } from "./support/folder.mjs";
 
 const home = setup();
 after(() => fs.rmSync(home, { recursive: true, force: true }));
@@ -17,17 +17,15 @@ let pending = [];
 const cx = { notify() {}, spawn(fn) { if (!/nextCommand/.test(fn)) pending.push(fn(cx)); } /* the dev command loop parks for good */, timer: { every() {}, after() {} }, sleep: () => Promise.resolve(), write_to_clipboard() {} };
 const settle = async () => { while (pending.length) { const p = pending; pending = []; await Promise.all(p); } };
 
-async function open(dir, id, llm) {
+async function open(dir, id) {
   const v = new Specd();
   v.init({}, cx);
   v.folder = dir;
-  v.llm = llm;
   await v.open(id);
   v.render(cx);
   return v;
 }
 async function step(v, fn) { fn(); v.render(cx); await settle(); v.render(cx); }
-const noModel = fakeLlm(() => assert.fail("no model call expected"));
 
 test("only the fake herdr-task ever ran", () => {
   const ran = journal.filter((e) => e.type === "exec").map((e) => e.argv[0]);
@@ -118,7 +116,7 @@ test("a request written while the panel copy runs is taken on its poll, once", a
 test("a New spec request opens over an open spec; an Open request returns to the list", async () => {
   reset("specd");
   const dir = folder("place-over", { files: TICKET });
-  const panel = await open(dir, TICKET_ID, noModel);
+  const panel = await open(dir, TICKET_ID);
   assert.equal(panel.selected, TICKET_ID);
   await paletteTab("specd: Open");
   await panel.pollRequest(cx);
@@ -128,7 +126,7 @@ test("a New spec request opens over an open spec; an Open request returns to the
 test("a palette request closes the settings page instead of hiding behind it", async () => {
   reset("specd");
   const dir = folder("place-settings", { files: TICKET });
-  const panel = await open(dir, TICKET_ID, noModel);
+  const panel = await open(dir, TICKET_ID);
   panel.openSettings(cx);
   await paletteTab("specd: New spec");
   await panel.pollRequest(cx);
@@ -247,7 +245,7 @@ test("a tab copy never follows the focus", async () => {
 
 test("the review renders at narrow and wide widths without throwing", async () => {
   const dir = folder("widths", { files: TICKET });
-  const v = await open(dir, TICKET_ID, noModel);
+  const v = await open(dir, TICKET_ID);
   for (const w of [280, 510, 639, 640, 900]) {
     v.viewW = w;
     assert.doesNotThrow(() => v.render(cx), String(w));
@@ -256,7 +254,7 @@ test("the review renders at narrow and wide widths without throwing", async () =
 
 test("every view renders at 280, 510 and 900px without throwing", async () => {
   const dir = folder("all-widths", { files: TICKET });
-  const v = await open(dir, TICKET_ID, noModel);
+  const v = await open(dir, TICKET_ID);
   await settle(); // init's own reload may still hold the lock when open() ran
   if (!v.spec) await v.open(TICKET_ID);
   assert.ok(v.spec, String(v.error));
@@ -277,7 +275,7 @@ test("every view renders at 280, 510 and 900px without throwing", async () => {
 
 test("settings page: opens from the list and from a review, Save keeps the diagram settings, Back returns to where it came from", async () => {
   const dir = folder("settings", { files: NATIVE });
-  const v = await open(dir, "streaks", noModel);
+  const v = await open(dir, "streaks");
   await settle();
   await v.reload();
   // from the review
@@ -310,7 +308,7 @@ test("agents settings: user default and folder override save, merge, reset", asy
     fs.mkdirSync(`${dir}/.specd`, { recursive: true });
     const cfgPath = `${dir}/.specd/config.json`;
     fs.writeFileSync(cfgPath, JSON.stringify({ models: { worker: "opus" } }));
-    const v = await open(dir, TICKET_ID, noModel);
+    const v = await open(dir, TICKET_ID);
     await settle(); await v.reload();
     await step(v, () => v.openSettings(cx));
     const { user, folder: fol } = v.agentInputs.worker;
@@ -356,7 +354,7 @@ test("agents settings: a failed save keeps the typed text and says so", async ()
   globalThis.localStorage = { getItem: () => null, setItem() { throw new Error("storage full"); } };
   try {
     const dir = folder("agents-fail", { files: TICKET });
-    const v = await open(dir, TICKET_ID, noModel);
+    const v = await open(dir, TICKET_ID);
     await step(v, () => v.openSettings(cx));
     v.agentInputs.coordinator.user.set_value("keep me");
     await step(v, () => { pending.push(v.saveAgent("coordinator", "user", cx)); });
@@ -376,7 +374,7 @@ test("agents settings: a failed save keeps the typed text and says so", async ()
 
 test("the panel copy gives a new coordinator its instructions once (specd.instructed), and sends nothing without any", async () => {
   const dir = folder("coord1");
-  const v = await open(dir, null, noModel);
+  const v = await open(dir, null);
   const sends = () => journal.filter((e) => e.type === "hc" && e.args[0] === "send").length;
   const before = sends();
   H.setTerminals([{ address: "coord-t", state: "live", labels: { "herdr.role": "coordinator" }, cwd: dir }]);

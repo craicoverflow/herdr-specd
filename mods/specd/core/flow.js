@@ -1,25 +1,18 @@
 // The workflow specd runs: the agent to start, each phase's model, effort and prompt. Pure.
 // The prompts name the specd-* skills; the {specd.*} blocks add the paths and rules.
-import { specInstructions, planInstructions, taskInstructions } from "./instructions.js";
+import { specInstructions, planInstructions } from "./instructions.js";
 
-export const PHASES = ["spec", "plan", "build"];
+export const PHASES = ["spec", "plan"];
 
 export const FLOW = {
   agent: { argv: ["claude", "--model", "{model}", "--effort", "{effort}", "--session-id", "{session}"] },
   phases: {
     spec: { model: "opus", effort: "high", prompt: "/specd-spec {brief}\n\n{specd.spec}" },
     plan: { model: "opus", effort: "high", prompt: "/specd-plan\n\n{specd.plan}" },
-    build: {
-      agent: "claude",
-      model: "sonnet",
-      effort: "medium",
-      prompt: "Follow the specd-build skill.\n\n{specd.task}",
-      review: { finishNotes: "Before running herdr-task ready, run the specd-review skill on your changes and fix any blockers." },
-    },
   },
 };
 
-// Precedence: spec state > folder config > `defaults` (e.g. Shepherdr's worker model, { build: "x" })
+// Precedence: spec state > folder config > `defaults`
 // > FLOW. `models` entries are a model name or { model, effort }. `folder` is .specd/config.json.
 export function resolveModels(folder, spec, defaults) {
   const out = {};
@@ -46,8 +39,6 @@ export function agentArgv({ model, effort, session }) {
   return argv;
 }
 
-const startsWithAutoOrAll = (s) => /^(auto|all)(\s|$)/i.test(s.trim());
-
 // vars: { brief, specPath, planPath, tasksPath, section }. {brief} and {specd.*} are
 // substituted in one pass so inserted text is never re-expanded.
 export function fillPrompt(phase, vars) {
@@ -55,13 +46,6 @@ export function fillPrompt(phase, vars) {
     "{brief}": () => vars.brief ?? "",
     "{specd.spec}": () => specInstructions(vars),
     "{specd.plan}": () => planInstructions(vars),
-    "{specd.task}": () => taskInstructions(vars),
   };
-  const out = FLOW.phases[phase].prompt.replace(/\{brief\}|\{specd\.(?:spec|plan|task)\}/g, (m) => blocks[m]());
-  if (phase === "build") {
-    // The text after a build slash command must never start with auto or all.
-    const arg = out.replace(/^\/\S+\s*/, "");
-    if (startsWithAutoOrAll(out) || startsWithAutoOrAll(arg)) throw new Error("build prompt must not start with auto or all");
-  }
-  return out;
+  return FLOW.phases[phase].prompt.replace(/\{brief\}|\{specd\.(?:spec|plan)\}/g, (m) => blocks[m]());
 }
