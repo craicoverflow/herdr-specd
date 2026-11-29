@@ -11,7 +11,7 @@ after(() => fs.rmSync(home, { recursive: true, force: true }));
 beforeEach(clearTasks);
 const { default: Specd } = await import("../mods/specd/main.js");
 const F = await import("../mods/specd/io/files.js");
-const { journal } = await import("./support/herdr.mjs");
+const { journal, run: herdrRun, panes } = await import("./support/herdr.mjs");
 
 let pending = [];
 const cx = { notify() {}, spawn(fn) { if (!/nextCommand/.test(fn)) pending.push(fn(cx)); } /* the dev command loop parks for good */, timer: { every() {}, after() {} }, sleep: () => Promise.resolve(), write_to_clipboard() {} };
@@ -44,6 +44,8 @@ test("a ticket dispatched as one task: no model, nothing changes until Confirm, 
   assert.deepEqual([v.build.done, v.build.total], [0, 1]);
 });
 
+// Approve plan no longer opens Dispatch (the plan agent creates the tasks); Dispatch itself stays
+// until it is removed, so it is opened directly here.
 test("a native plan: preview, ask again, an edit makes Confirm refuse once, then dispatch", async () => {
   const dir = folder("plan", { files: NATIVE });
   let answer = [item("t1", "Streak list"), item("t2", "Done stamps the date"), item("t3", "Warn on a second done", ["t2"])];
@@ -51,7 +53,7 @@ test("a native plan: preview, ask again, an edit makes Confirm refuse once, then
   const v = await open(dir, "streaks", llm);
   assert.equal(v.spec.state.phase, "plan");
 
-  await step(v, () => v.approve(cx));
+  await step(v, () => v.openDispatch(cx, { mode: "plan" }));
   assert.deepEqual(v.dispatching.rows.map((r) => [r.item.id, r.deps]), [["t1", []], ["t2", []], ["t3", ["t2"]]]);
 
   answer = [item("t1", "Streak list and warnings")];
@@ -76,6 +78,53 @@ test("a native plan: preview, ask again, an edit makes Confirm refuse once, then
   const made = tasks();
   assert.deepEqual(made.map((t) => [t.title, t.after]), [["streaks · Streak list and warnings", []], ["streaks · README section", [made[0].ref]]]);
   assert.match(fs.readFileSync(made[0].promptFile, "utf8"), /Build only this task: "Streak list and warnings" \(plans\/streaks-plan.md, lines 1-3/);
+});
+
+// ---- Approve plan: the spec moves to build and the plan agent is told to create the tasks -------
+
+const PLAN_APPROVED = "The plan is approved. Create and start the Herdr tasks now, following the specd-plan skill's step for creating Herdr tasks. Re-read model, effort and repo for every task from the tasks file.";
+const savedState = (dir, id) => JSON.parse(fs.readFileSync(`${dir}/.specd/specs/${id}/state.json`, "utf8"));
+const sends = () => journal.filter((e) => e.type === "hc" && e.args[0] === "send").map((e) => e.args.slice(1));
+const newTabs = () => journal.filter((e) => e.type === "run" && e.command === "tab.new").map((e) => e.args);
+
+test("Approve plan with a live plan agent: build, and that agent is told to create the tasks", async () => {
+  const dir = folder("approve-live", { files: NATIVE });
+  const v = await open(dir, "streaks", noModel);
+  assert.deepEqual([v.spec.state.phase, v.spec.state.status], ["plan", "review"]);
+  herdrRun("tab.new", { name: "streaks plan" });
+  const terminal = panes().at(-1).terminal;
+  v.spec.state = { ...v.spec.state, owners: { ...v.spec.state.owners, plan: { terminal } } };
+  journal.length = 0;
+
+  await step(v, () => v.approve(cx));
+  assert.equal(v.noteError, null);
+  assert.equal(v.dispatching, null, "Approve plan doesn't open Dispatch");
+  assert.deepEqual([v.spec.state.phase, v.spec.state.status], ["build", "approved"]);
+  assert.equal(savedState(dir, "streaks").phase, "build");
+  assert.deepEqual(sends(), [[terminal, PLAN_APPROVED]]);
+  assert.deepEqual(newTabs(), [], "no new agent while the owner is alive");
+  assert.equal(tasks().length, 0, "the mod creates no tasks");
+});
+
+test("Approve plan with the plan agent gone: build, and a new plan agent starts with the same message", async () => {
+  const dir = folder("approve-gone", { files: NATIVE });
+  const v = await open(dir, "streaks", noModel);
+  v.spec.state = { ...v.spec.state, owners: { ...v.spec.state.owners, plan: { terminal: "term-gone" } } };
+  journal.length = 0;
+
+  await step(v, () => v.approve(cx));
+  if (v.ownerPick) await step(v, () => v.startNewOwner(cx)); // other live tabs: the person picks "Start a new agent"
+  assert.equal(v.noteError, null);
+  assert.equal(v.dispatching, null, "Approve plan doesn't open Dispatch");
+  assert.deepEqual([v.spec.state.phase, v.spec.state.status], ["build", "approved"]);
+  assert.deepEqual(sends(), [], "nothing is sent to the dead terminal");
+  const started = newTabs();
+  assert.equal(started.length, 1);
+  assert.deepEqual([started[0].name, started[0].task], ["streaks plan", PLAN_APPROVED]);
+  const saved = savedState(dir, "streaks");
+  assert.equal(saved.phase, "build");
+  assert.equal(saved.owners.plan.terminal, panes().at(-1).terminal, "the new agent is the plan's owner");
+  assert.equal(tasks().length, 0, "the mod creates no tasks");
 });
 
 test("the spec as its own plan: a model failure shows, Try again works, Confirm moves it to build", async () => {

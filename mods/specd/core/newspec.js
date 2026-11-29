@@ -39,6 +39,19 @@ export function planApproval({ state, config }) {
   return { state: next, model: chosen.plan, message };
 }
 
+/** What the plan agent is told when its plan is approved: it, not the mod, creates the tasks. */
+export const PLAN_APPROVED_MESSAGE = "The plan is approved. Create and start the Herdr tasks now, following the specd-plan skill's step for creating Herdr tasks. Re-read model, effort and repo for every task from the tasks file.";
+
+/**
+ * Approve plan: the state to save (build), the plan agent's model (for a new one when the owner is
+ * gone) and the message. Throws a message fit to show unless a plan is in review with nothing pending.
+ */
+export function planDispatchApproval({ state, config }) {
+  if (state.phase !== "plan") throw new Error("Only a plan in review is approved here.");
+  const next = approve(state);
+  return { state: next, model: resolveModels(config, next).plan, message: PLAN_APPROVED_MESSAGE };
+}
+
 /** Why Approve is off, or null when it's on. */
 export function approveBlock(state) {
   if (state.phase !== "spec" && state.phase !== "plan") return `The ${state.phase} phase is already approved.`;
