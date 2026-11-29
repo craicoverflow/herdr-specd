@@ -17,9 +17,9 @@ pull request and watch the tasks build.
 |---|---|---|
 | 1 | `specd-interview` | The front door. Asks one question at a time until the intent is clear, then writes the spec. Skip it when you already know what you want. |
 | 1 | `specd-spec` | Writes the spec file. `specd-interview` ends here; you can also start here. |
-| 2 | `specd-plan` | Writes the plan and the tasks file, then creates the Herdr tasks with `herdr-task add --after` and writes each task ID back into the tasks file. |
+| 2 | `specd-plan` | Writes the plan and the tasks file in the spec folder, choosing a model, an effort and a `repo` for each task. On **Approve plan** it creates the Herdr tasks with `herdr-task add --after` and writes each task ID back into the tasks file. |
 | 3 | `specd-build` | What each worker follows: thin slices, tests first, commit often, then `herdr-task ready`. A worker never merges. |
-| 3 | `specd-review` | A short self-check at the end of `specd-build`: acceptance criteria met, nothing out of scope, tests pass. No second agent; the PR bot does the heavy review. |
+| 1 | `specd-review` | The spec reviewer. `specd-spec` calls it in a fresh agent before you approve the spec. |
 
 You run `specd-interview` or `specd-spec`, review the spec in the panel, then run `specd-plan`.
 Workers started from the plan's tasks run `specd-build`. Invoke a skill by its name: `/specd-spec` in
@@ -81,10 +81,7 @@ spec](docs/guides/review.md).
 
 ![A spec under review in the panel](docs/screenshots/review-510px.png)
 
-**Dispatch.** Tasks come from the plan, one worktree each. Guide: [Dispatch the
-plan](docs/guides/dispatch.md).
-
-![Dispatch preview with worker instructions](docs/screenshots/dispatch-preview-instructions.png)
+**Plan and tasks.** Specs, plans and tasks files live in the spec folder (for example a personal wiki), never in a code repo; each task names its `repo`. `specd-plan` picks a model (Haiku, Sonnet 5.5 or Opus 5.5) and an effort per task. **Approve spec** starts the plan agent, which writes the files and stops; **Approve plan** asks it to create and start the tasks. `specd: Open` shows specd in the right panel. Guide: [The plan agent dispatches](docs/guides/dispatch.md).
 
 **Agents settings.** Instructions for the workers and coordinators specd starts: your default, or an
 override per folder. Guide: [Agent instructions](docs/guides/agents.md).
@@ -104,7 +101,7 @@ override per folder. Guide: [Agent instructions](docs/guides/agents.md).
 - **Diagrams.** Mermaid fences render as pictures (click one to open it full size).
 - **Phases.** A spec goes `spec → plan → build → done`. Approving the spec starts the plan agent with
   `/specd-plan`. Workers get `specd-build` in their first message.
-- **Live task status.** The Build view lists each task with Shepherdr's state, polled every 10 s
+- **Live task status.** The Build view reads the tasks file and lists each task with Herdr's state, polled every 10 s
   while the window is visible.
 
 The round-2 picture was taken when specd still opened as a tab; the review works the same in the panel.
@@ -133,7 +130,7 @@ nothing else; `sh scripts/link.sh --remove` takes exactly those out again.
 
 - [Install, switch layout, switch back, uninstall](docs/guides/install.md)
 - [Review a spec](docs/guides/review.md)
-- [Dispatch the plan](docs/guides/dispatch.md)
+- [The plan agent dispatches](docs/guides/dispatch.md)
 - [Agent instructions](docs/guides/agents.md)
 - [Troubleshooting](docs/guides/troubleshooting.md): `mmdc` missing, `herdr-task` missing, layout
   not listed, specd opens as a tab, panel too narrow, instructions not applied

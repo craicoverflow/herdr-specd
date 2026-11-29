@@ -14,8 +14,7 @@ and Cursor.
 2. You review the spec in the panel and approve it. `specd-plan` writes `plans/<name>-plan.md` and
    `plans/<name>-tasks.md`, creates one Herdr task per slice with `herdr-task add --after`, and writes
    each task's ID into the tasks file.
-3. Each worker runs `specd-build`, runs `specd-review` on its own change, and finishes with
-   `herdr-task ready`. Workers never merge.
+3. Each worker runs `specd-build` and finishes with `herdr-task ready`. Workers never merge.
 
 `<name>` is `<JIRA-ID>-<brief-description>` (no Jira prefix when there is none). Files carry Obsidian
 frontmatter and `[[wikilinks]]` to each other. The mod reads only this layout.
@@ -32,10 +31,10 @@ colors, a header and a body.
   toggle after round 1, a diagram settings popover). The document in a scrolling column, split into
   pieces at every heading and around code and mermaid fences. Beside it (under it when the panel is
   narrow): **SELECTION**, **PENDING COMMENTS · n**, **LAST ROUND · n** (read-only cards tagged
-  `anchored`, `moved?` or `outdated`), **Submit n comments** and **Approve spec / Approve plan**
+  `anchored`, `moved?` or `outdated`), **Submit n comments** and **Approve spec / Approve plan** (Approve plan asks the plan agent to create and start the tasks)
   (disabled with the reason under it).
 - **Margin marks** in rounds 2+: `NEW` or `CHANGED`.
-- **Build**: tasks grouped by repo with their Shepherdr state and `n/m done`, from `herdr-task`.
+- **Build**: tasks grouped by repo with their Herdr state and `n/m done`, read from the tasks file and `herdr-task`.
 - **Settings**: Agents instructions for workers and coordinators.
 
 ## How it behaves
@@ -58,7 +57,7 @@ colors, a header and a body.
 ## Built from
 
 - `skills/<name>/SKILL.md`: `specd-interview`, `specd-spec`, `specd-plan`, `specd-build`,
-  `specd-review`. The open skill format that Claude Code, Codex and Cursor read. Provider-neutral:
+  `specd-review` (the spec reviewer). The open skill format that Claude Code, Codex and Cursor read. Provider-neutral:
   they say "ask the user" and "run `herdr-task ...`".
 - `.claude-plugin/plugin.json` and `marketplace.json`: the Claude Code plugin install.
 - `mods/specd/` (`mod.json`, `main.js`, `core/` pure logic, `io/`, `ui/`): palette entries

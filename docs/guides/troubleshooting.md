@@ -33,7 +33,7 @@ Find your symptom, then follow the fix. Each ends with what you should see.
 
 ## `herdr-task` not found
 
-**Symptom:** approving a plan or **Confirm** fails with an error about `herdr-task`, or the Tasks
+**Symptom:** approving a plan fails with an error about `herdr-task`, or the Tasks
 board stays empty.
 
 **Why:** specd hands tasks to Shepherdr through its `herdr-task` command (written against 3.1.3).
@@ -46,7 +46,7 @@ board stays empty.
    doesn't read your shell profile). Add its folder to the `PATH` Herdr starts with, then restart
    Herdr.
 
-**Expected:** `herdr-task list` prints in your shell; **Approve plan** shows the dispatch preview.
+**Expected:** `herdr-task list` prints in your shell; **Approve plan** lets the plan agent create the tasks.
 
 ## The `specd` layout isn't listed
 
@@ -100,14 +100,13 @@ gets narrower in return.
    override replaces your default** (it isn't added to it), even an empty one. The override is the
    `instructions` entry in the folder's `.specd/config.json`; clear it in Settings to fall back to
    your default.
-2. **Workers: look at the dispatch preview.** It shows "Worker instructions: from this folder
-   (n chars)" above the tasks. If it says nothing, the text is empty for that folder.
+2. **Workers.** Settings shows the same "Applies here" line for workers. If it says none, the text is empty for that folder.
 3. **Timing.** Worker instructions lead the prompt of tasks created *after* you saved them; tasks
    already created keep the old prompt. Coordinator instructions are sent once, right after a *new*
    coordinator starts, so they don't reach one that is already running, and they are only sent while
-   the specd layout is shown. Save, then dispatch again or start a new coordinator.
+   the specd layout is shown. Save, then approve the plan again or start a new coordinator.
 4. **Saved?** Settings saves as you type. Close and reopen the page; the text should still be there.
    If `.specd/config.json` isn't valid JSON, specd leaves it alone and says so: fix it by hand.
 
-**Expected:** the preview shows the source and length you expect, and new tasks carry the text.
+**Expected:** Settings shows the source and length you expect, and new tasks carry the text.
 See [Agent instructions](agents.md).

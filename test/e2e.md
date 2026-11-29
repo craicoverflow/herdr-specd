@@ -14,7 +14,7 @@ real `~/.claude`, `~/.codex` and `~/.config/herdr-app` were never touched. Claud
 
 - [x] **W1. `sh scripts/link.sh`.** Printed `copied` for `layouts/specd.json`, `layouts/specd.svg`,
   `mods/pane-specd` and `mods/specd`, the symlink note, then ten `linked` lines: `specd-build`,
-  `specd-interview`, `specd-plan`, `specd-review`, `specd-spec` under both `~/.claude/skills` and
+  `specd-interview`, `specd-plan`, `specd-review` (the spec reviewer), `specd-spec` under both `~/.claude/skills` and
   `~/.codex/skills`, each symlinked into the repo's `skills/`. Exit 0. A second run exited 0.
 - [x] **W2. `herdr-app check ~/.config/herdr-app/mods/specd`** in that home: `check passed`.
 - [x] **W3. `sh scripts/link.sh --remove`.** One `removed` line for each of the two layout files,
@@ -87,7 +87,7 @@ a drag or typing in the window was done (`herdr-app do` has no pointer or key in
   sent only after `space.select` + `tab.select` on the demo tab (read back from `herdr-app status`).
 - [ ] **L8. The Chat/Terminal choice survives a Herdr restart.** Not run: restarting the window ends
   the person's session. Task 1's spike (plan.md) found the `herdr.chat` core label; unchecked here.
-- [x] **L9. Worker instructions show in the dispatch preview.** With `.specd/config.json` holding a worker
+- [x] **L9. (Retired: the dispatch preview was removed; the plan agent dispatches.) Worker instructions show in Settings.** With `.specd/config.json` holding a worker
   instruction, `specd.spec-as-plan` shows "Worker instructions: from this folder (89 chars)" above the
   items. `dispatch-preview-instructions.png`.
 - [ ] **L10. A dispatched task carries them, and the folder override beats the user default.** Not run:
@@ -97,7 +97,7 @@ a drag or typing in the window was done (`herdr-app do` has no pointer or key in
 - [ ] **L11. A new coordinator receives the coordinator instructions before its first message.** Not run
   live here (needs a new space's Assistant to start; Task 9/12's proof covers it). The Agents page showed
   "Applies here: from this folder (98 chars)". `agents-settings.png`.
-- [ ] **L12. All specd-mvp flows work in the panel.** Partly: list, open, spec-as-plan, dispatch preview,
+- [ ] **L12. All specd-mvp flows work in the panel.** Partly: list, open, spec-as-plan, the plan agent's dispatch,
   settings, Back worked in the panel (`errors` empty). Comment (selection), Submit, Approve (starts a plan
   agent) and Confirm were not run.
 - [ ] **L13. Outside the `specd` layout specd still opens as a tab.** A tab opened in `shepherdr`, but
@@ -114,7 +114,7 @@ stays in the layout; L6 shows the Terminal-first behaviour as it is).
 
 Screenshots (`docs/screenshots/`, taken in this run, the spaces sidebar cropped out because it holds the
 person's other spaces): `layout-hero.png`, `specd-panel-list.png`, `review-510px.png`, `review-280px.png`,
-`dispatch-preview-instructions.png`, `agents-settings.png`, `terminal-header.png`, `chat-via-switch.png`.
+`agents-settings.png`, `terminal-header.png`, `chat-via-switch.png`.
 
 ### Known limits (for the README)
 

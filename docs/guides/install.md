@@ -120,6 +120,6 @@ clone, and nothing else. Switch to another layout first
 ## Next
 
 - [Review a spec](review.md)
-- [Dispatch the plan](dispatch.md)
+- [The plan agent dispatches](dispatch.md)
 - [Agent instructions](agents.md)
 - [Troubleshooting](troubleshooting.md)
