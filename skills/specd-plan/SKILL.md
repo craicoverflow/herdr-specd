@@ -114,6 +114,8 @@ You do this yourself, with no one to hand it to. Follow the coordinator rules:
 
 - Re-read the tasks file now, and take each task's `repo`, `model` and `effort` from its line,
   never from memory: the person may have changed them. Use the grammar in "Tasks-line grammar".
+  A line with no `model` or `effort` segment (an older tasks file): leave that flag off, so the
+  folder's worker default applies, and tell the user.
 - Resolve each `repo` to a folder. A relative path is relative to the spec folder. No `repo`
   segment: use the spec folder if it is a git repo; otherwise ask the user for the repo and wait
   before creating that task.
@@ -317,7 +319,7 @@ Herdr owns status. This file lists the tasks and their IDs and never records pro
 `herdr-task list` or look in specd.
 
 - [ ] [[<prefix>-plan#Task 1]] · repo ../app · model sonnet · effort medium
-- [ ] [[<prefix>-plan#Task 2]] · repo ../app · model haiku · effort low
+- [ ] [[<prefix>-plan#Task 2]] · repo ../app · model sonnet · effort medium
 - [ ] [[<prefix>-plan#Task 3]] · repo ../web · model opus · effort high
 ````
 
@@ -325,7 +327,7 @@ After dispatch the same lines carry IDs and `after` edges:
 
 ```text
 - [ ] [[<prefix>-plan#Task 1]] · HS2-21 · repo ../app · model sonnet · effort medium
-- [ ] [[<prefix>-plan#Task 2]] · HS2-22 · after HS2-21 · repo ../app · model haiku · effort low
+- [ ] [[<prefix>-plan#Task 2]] · HS2-22 · after HS2-21 · repo ../app · model sonnet · effort medium
 - [ ] [[<prefix>-plan#Task 3]] · WEB-4 · after HS2-21, HS2-22 · repo ../web · model opus · effort high
 ```
 
