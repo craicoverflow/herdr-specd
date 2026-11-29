@@ -89,9 +89,9 @@ a drag or typing in the window was done (`herdr-app do` has no pointer or key in
   the person's session. Task 1's spike (plan.md) found the `herdr.chat` core label; unchecked here.
 - [x] **L9. (Retired: the dispatch preview was removed; the plan agent dispatches.) Worker instructions show in Settings.** With `.specd/config.json` holding a worker
   instruction, `specd.spec-as-plan` shows "Worker instructions: from this folder (89 chars)" above the
-  items. `dispatch-preview-instructions.png`.
+  items. (Screenshot removed with the preview.)
 - [ ] **L10. A dispatched task carries them, and the folder override beats the user default.** Not run:
-  Confirm would create and start real tasks in the person's Shepherdr. Covered by `test/dispatch.test.mjs`,
+  Approve plan would make the plan agent create and start real tasks in the person's Shepherdr. Covered by `test/dispatch.test.mjs`,
   `test/agents.test.mjs` and the Task 7/9 proofs; no live prompt file was read this run. The user default
   was empty here, so "folder wins" was not exercised live.
 - [ ] **L11. A new coordinator receives the coordinator instructions before its first message.** Not run
