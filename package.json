@@ -6,7 +6,7 @@
   "type": "module",
   "scripts": {
     "test": "node --test test/",
-    "check": "herdr-app check mods/specd",
+    "check": "herdr-app check mods/specd && herdr-app check mods/tabs-specd",
     "link": "bash scripts/link.sh",
     "syntax": "bash scripts/syntax.sh"
   }

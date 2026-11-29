@@ -68,7 +68,7 @@
           "id": "tabs",
           "type": "block",
           "content": {
-            "mod": "tabs-tasks"
+            "mod": "tabs-specd"
           },
           "size": {
             "px": 42
