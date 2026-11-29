@@ -43,7 +43,7 @@ Each block has an **Applies here** line:
 - `your default (N chars)`: no override, so your default is used;
 - `none`: neither is set, so the agents start as before.
 
-The same line for workers appears above the items in the [dispatch preview](dispatch.md).
+Workers are created by the plan agent ([dispatch.md](dispatch.md)); the line shows what it will put in their first prompt.
 
 ## 5. Turn instructions off for one folder ○
 
@@ -67,6 +67,5 @@ Worker instructions have no such wait: the next dispatch uses whatever applies a
 
 ## Check it worked
 
-- **Workers:** open the dispatch preview ([dispatch.md](dispatch.md)); the instructions line shows
-  where they come from ✔. After **Confirm**, a worker's first prompt starts with them ○.
+- **Workers:** check **Applies here** in Settings ✔. After **Approve plan**, a worker's first prompt starts with them ○.
 - **Coordinator:** start a new coordinator and look at its first messages ○.

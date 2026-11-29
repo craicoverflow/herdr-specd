@@ -16,7 +16,7 @@ is focused. The folder is that terminal's working directory.
 
 Open the command palette (`⌘⇧P`) and run **specd: Open**.
 
-You see the **Specs** list in the right panel, beside the agent's terminal. It shows each spec's ID,
+**specd: Open** shows specd in the right panel (it brings the panel to the front if it is hidden). You see the **Specs** list, beside the agent's terminal. It shows each spec's ID,
 title, phase, pending comments and tasks, and the **New spec…** button. If the
 folder has no specs yet it says "No specs in this folder yet."
 
@@ -92,14 +92,14 @@ With no pending comments, click **Approve spec**. (With comments pending the but
 `Submit or remove the N pending comments first.`)
 
 The spec's phase becomes **plan** and the plan agent starts, told only where to save the plan. For
-the planned work, continue in [dispatch.md](dispatch.md).
+the planned work, continue in [dispatch.md](dispatch.md): **Approve plan** asks the plan agent to create and start the tasks.
 
-Not every spec needs a plan phase. Under **Or skip planning:**
+Before you approve, `specd-spec` has already had a fresh agent review the spec with `specd-review`.
+That review is a second look, not a replacement for yours.
 
-- **Use the spec as the plan** for a spec that is already a plan (an RFC, a plan-mode document);
-- **Dispatch as one task** for a small ticket.
-
-Both go straight to the dispatch preview.
+The spec, the plan and the tasks file live in the spec folder (for example a personal wiki) and are
+never committed to a code repo; each task names its `repo`. The plan agent writes the files and
+stops. Review its plan here too, then click **Approve plan**.
 
 ## If something goes wrong
 
