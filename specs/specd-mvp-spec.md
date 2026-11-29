@@ -1,10 +1,20 @@
+---
+type: spec
+jira:
+title: specd MVP
+status: draft
+created: 2026-11-27
+plan: "[[specd-mvp-plan]]"
+tasks: "[[specd-mvp-tasks]]"
+---
+
 # Spec: specd MVP
 
 A Herdr.app mod for spec-driven development: review an agent's spec and plan like a pull request,
 then dispatch the plan's tasks to Shepherdr workers in worktrees.
 
 - **ID:** specd-mvp
-- **Inputs:** [docs/ideas/herdr-specd.md](../../docs/ideas/herdr-specd.md) (direction, Not Doing),
+- **Inputs:** [docs/ideas/herdr-specd.md](../docs/ideas/herdr-specd.md) (direction, Not Doing),
   the spike (what's proven on this platform; removed after the MVP, see git history)
 - **Status:** draft, awaiting review
 

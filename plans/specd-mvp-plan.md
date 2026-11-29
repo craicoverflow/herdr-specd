@@ -1,8 +1,18 @@
+---
+type: plan
+jira:
+title: specd MVP plan
+status: draft
+created: 2026-11-27
+spec: "[[specd-mvp-spec]]"
+tasks: "[[specd-mvp-tasks]]"
+---
+
 # Implementation Plan: specd MVP
 
-Source spec: specs/specd-mvp/spec.md
+Source spec: [[specd-mvp-spec]]
 
-Tasks tracked in `specs/specd-mvp/tasks.json` (specd's task list; there is no `tasks/todo.md`).
+Tasks: [[specd-mvp-tasks]] (one line per task; there is no `tasks/todo.md`).
 The Task List below is an ordered index of its item IDs.
 
 ## Overview

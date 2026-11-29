@@ -137,7 +137,7 @@ npm run link      # copy layouts/ and mods/ into ~/.config/herdr-app
 ```
 
 Mod rule: never start async work from `render()`. The design is in
-[specs/specd-mvp/spec.md](specs/specd-mvp/spec.md) (specd was built with its own workflow);
+[specs/specd-mvp-spec.md](specs/specd-mvp-spec.md) (specd was built with its own workflow);
 [test/e2e.md](test/e2e.md) records what was checked by hand.
 
 ## Not done yet

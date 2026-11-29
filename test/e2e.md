@@ -3,7 +3,7 @@
 Run in a scratch folder that holds two scratch git repos (`api/`, `web/`) and no other specs.
 Copy the mod with `npm run link`, put `mmdc` on `PATH`, open **specd: Open** from a terminal in the
 scratch folder. Each item below is one success criterion from
-[specs/specd-mvp/spec.md](../specs/specd-mvp/spec.md). Tick it with the date and versions used.
+[specs/specd-mvp-spec.md](../specs/specd-mvp-spec.md). Tick it with the date and versions used.
 
 Versions: agent-skills 0.6.18 · Claude Code 2.1.332 · mmdc 12.2.0 (spike install) · Herdr/Shepherdr 3.1.3 `herdr-task` ·
 macOS (Darwin 25.5.0).
@@ -72,7 +72,7 @@ Claude hasn't seen before waits at Claude's "trust this folder?" prompt and spec
 
 ## specd layout
 
-Run against [specs/specd-layout/spec.md](../specs/specd-layout/spec.md)'s success criteria and the live items
+Run against [specs/specd-layout-spec.md](../specs/specd-layout-spec.md)'s success criteria and the live items
 of its Testing strategy. Setup per the live-check protocol: back up `~/.config/herdr-app/mods/specd` and
 `layouts/specd.json`, `npm run link`, `layout.switch {name: "specd"}`, a scratch space under `~/specd-e2e`
 (two git repos `api/`, `web/`, the `examples/checkout` spec adopted by writing its `state.json`; never
