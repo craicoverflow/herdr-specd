@@ -35,8 +35,8 @@ Skip for one-line fixes and unambiguous changes.
    ```
 
    The `plan` and `tasks` links name files that do not exist yet. `specd-plan` creates them in `plans/` with the same prefix. Keep the quotes: bare `[[...]]` is invalid YAML.
-7. **Ask the user to review** the file. Revise until they approve. Then set `status: approved`.
-8. **Commit the spec** (`specs/<name>-spec.md`) with a clear message. Do not push or merge.
+7. **Review the spec.** Run `specd-review` on it in a fresh context: a subagent where your CLI has one, otherwise ask the user to run it in a new session. Use the strongest model at `high` effort. It returns blockers and suggestions and never edits the spec. Fix every blocker yourself, then run the review again until none is left. Show the user what you fixed and any suggestions you left.
+8. **Ask the user to approve** the file. Revise until they approve. Then set `status: approved`.
 9. **Next step.** Tell the user the next skill is `specd-plan`.
 
 ## Keep it alive
@@ -50,3 +50,5 @@ When a decision or the scope changes, update the spec first, then the work. Keep
 - Acceptance criteria that cannot be checked.
 - Missing `Out of scope`.
 - A plan or tasks link whose name differs from the spec's prefix.
+- Asking the user to approve before `specd-review` has run and its blockers are fixed.
+- Committing the spec, plan or tasks files to a code repo. They stay in the spec folder.
