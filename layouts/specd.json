@@ -42,7 +42,7 @@
           "id": "sidebar-footer",
           "type": "block",
           "content": {
-            "mod": "workspace-chrome-shepherdr",
+            "mod": "workspace-chrome-specd",
             "props": {
               "footer": true
             }

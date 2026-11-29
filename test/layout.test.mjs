@@ -80,6 +80,8 @@ test("sizes, sidebar and tabs match shepherdr.json when it exists", { skip: !exi
     const { hidden, ...rest } = n; // eslint-disable-line no-unused-vars
     // The other intended difference: the tab bar is tabs-specd here, tabs-tasks in shepherdr.
     if (rest.content?.mod === "tabs-tasks") rest.content = { ...rest.content, mod: "tabs-specd" };
+    // And the sidebar footer is the workspace-chrome-specd clone.
+    if (rest.content?.mod === "workspace-chrome-shepherdr") rest.content = { ...rest.content, mod: "workspace-chrome-specd" };
     if (rest.content?.terminal) rest.content = { terminal: "*" };
     // Blocks Herdr adds at run time: a task's browser view, and any block that holds a terminal.
     if (rest.children) rest.children = rest.children.filter((c) => !/-browser-view$/.test(c.id) && !c.content?.terminal).map(norm);
@@ -130,6 +132,7 @@ test("link installs layouts and mods; --remove leaves pre-existing files byte-id
     assert.ok(existsSync(join(home, "mods/specd/mod.json")));
     assert.ok(existsSync(join(home, "mods/tabs-specd/main.js")));
     assert.ok(existsSync(join(home, "mods/tabs-specd/core/menus.js")));
+    assert.ok(existsSync(join(home, "mods/workspace-chrome-specd/main.js")));
     r = link(home); // idempotent
     assert.equal(r.status, 0, r.stderr);
 
@@ -139,6 +142,7 @@ test("link installs layouts and mods; --remove leaves pre-existing files byte-id
     assert.ok(!existsSync(join(home, "layouts/specd.svg")));
     assert.ok(!existsSync(join(home, "mods/specd")));
     assert.ok(!existsSync(join(home, "mods/tabs-specd")));
+    assert.ok(!existsSync(join(home, "mods/workspace-chrome-specd")));
     assert.deepEqual(files(home), before); // tabs-tasks, tasks, pane-chat and the rest untouched
   } finally { rmSync(home, { recursive: true, force: true }); }
 });
@@ -175,4 +179,39 @@ test("tabs-specd handles its own command names, and keeps the background work", 
   for (const c of ["newspace", "newspace-local", "newspace-on", "coordinator", "inbox", "alert-"]) assert.ok(tabsMain.includes(`"${c}"`), c);
   for (const f of ["watchService(cx)", "startBridge(cx)", "startTick(cx)", "startInbox(cx)", "sweep()"]) assert.ok(tabsMain.includes(f), f);
   assert.ok(!tabsMain.includes('"mods/tabs-tasks') && !tabsMain.includes("mods/tabs-tasks/"));
+});
+
+// ---- the workspace-chrome-specd mod (a clone of workspace-chrome-shepherdr)
+const chromeDir = join(root, "mods/workspace-chrome-specd");
+const chromeMain = readFileSync(join(chromeDir, "main.js"), "utf8");
+const chromeUi = readFileSync(join(chromeDir, "ui.js"), "utf8");
+
+test("the sidebar footer uses workspace-chrome-specd and no layout label says Shepherdr", () => {
+  assert.deepEqual(byId("sidebar-footer").content, { mod: "workspace-chrome-specd", props: { footer: true } });
+  const { cloned_from, ...rest } = layout; // eslint-disable-line no-unused-vars
+  assert.ok(!/Shepherdr/.test(JSON.stringify(rest)), "a Shepherdr label");
+  assert.ok(!JSON.stringify(layout).includes("workspace-chrome-shepherdr"));
+});
+
+test("workspace-chrome-specd names its upstream and keeps Settings, adds specd, drops Shepherdr and Add machine", () => {
+  assert.match(chromeMain.split("\n").slice(0, 3).join("\n"), /workspace-chrome-shepherdr 0\.1\.12.*Shepherdr 0\.1\.18/);
+  const mod = JSON.parse(readFileSync(join(chromeDir, "mod.json"), "utf8"));
+  assert.deepEqual(mod.cloned_from, { name: "workspace-chrome-shepherdr", version: "0.1.12" });
+  const rows = [...chromeMain.matchAll(/row\("(\w+)", "([\w-]+)", "([^"]+)"/g)].map((m) => [m[1], m[2], m[3]]);
+  assert.deepEqual(rows, [["settings", "settings", "Settings"], ["specd", "file-text", "specd"]]);
+  assert.ok(!existsSync(join(chromeDir, "crook.svg")));
+  for (const src of [chromeMain, chromeUi]) assert.ok(!/crook|machine-add|shepherdr-settings|mods\/workspace-chrome-shepherdr/.test(src.replace(/^\/\/.*$/gm, "")));
+  for (const m of chromeMain.matchAll(/workspace-chrome-specd\/([\w-]+\.svg)/g)) assert.ok(existsSync(join(chromeDir, m[1])), m[1]);
+});
+
+test("the specd row opens the specd overlay with the active space's folder", async () => {
+  const src = chromeUi.slice(chromeUi.indexOf("export const specdOverlay"), chromeUi.indexOf("export function openSpecd"));
+  const { specdOverlay, activeFolder } = await import("data:text/javascript," + encodeURIComponent(src));
+  const spaces = [{ id: "a", folder: "/x/a" }, { id: "b", active: true, folder: "/x/b" }];
+  assert.equal(activeFolder(spaces), "/x/b");
+  assert.equal(activeFolder([]), null);
+  const o = specdOverlay(activeFolder(spaces));
+  assert.equal(o.mod, "specd");
+  assert.equal(o.props.folder, "/x/b");
+  assert.equal(o.props.settings, true);
 });
