@@ -1,0 +1,11 @@
+{
+  "name": "herdr-specd",
+  "owner": { "name": "craicoverflow" },
+  "plugins": [
+    {
+      "name": "herdr-specd",
+      "source": "./",
+      "description": "specd skills for Herdr: specs, plans, build and review with herdr-task"
+    }
+  ]
+}
