@@ -1,11 +1,11 @@
 // Phase agents: start one in a tab, find its terminal, check an owner still exists, send to it.
 // Effects live here; the logic is in core/. Call from handlers and tasks, never from render().
 import { randomUUID } from "crypto";
-import { run, panes, spaces, terminals, hc, readTextFile, writeTextFile, appHome } from "herdr";
+import { run, panes, spaces, terminals, hc, readTextFile, writeTextFile } from "herdr";
 import { withFolderInstructions, resolveInstructions, folderInstructions } from "../core/agents.js";
 import { pending, INSTRUCTED } from "../core/coordinator.js";
 import { userInstructions } from "./settings.js";
-import { loadAdapter, resolveModels, agentArgv } from "../core/adapters.js";
+import { resolveModels, agentArgv } from "../core/flow.js";
 import { findNewTerminal } from "../core/submit.js";
 import { agentChoices } from "../core/owner.js";
 
@@ -20,20 +20,9 @@ async function readJson(path) {
   }
 }
 
-/** The state's adapter, and the model and effort for a phase (spec > folder config > adapter). */
-export async function adapterFor(folder, state) {
-  const text = await readTextFile(`${appHome()}/mods/specd/adapters/${state.adapter}.json`);
-  if (text == null) throw new Error(`No adapter "${state.adapter}" is installed.`);
-  const adapter = loadAdapter(text);
-  const config = await readJson(`${folder}/.specd/config.json`);
-  return { adapter, models: resolveModels(adapter, config, state) };
-}
-
-/** The installed adapter with this ID (S1 picks it in the dialog before a spec record exists). */
-export async function loadAdapterById(id) {
-  const text = await readTextFile(`${appHome()}/mods/specd/adapters/${id}.json`);
-  if (text == null) throw new Error(`No adapter "${id}" is installed.`);
-  return loadAdapter(text);
+/** The model and effort for each phase of a spec (spec state > folder config > defaults). */
+export async function modelsFor(folder, state) {
+  return resolveModels(await readJson(`${folder}/.specd/config.json`), state);
 }
 
 /** The folder's .specd/config.json, or null. */
@@ -58,13 +47,6 @@ export async function saveFolderInstructions(folder, role, value, expected) {
   return next;
 }
 
-/** The adapter new specs use (S11 scans with its patterns before any spec record exists). */
-export async function defaultAdapter() {
-  const text = await readTextFile(`${appHome()}/mods/specd/adapters/agent-skills.json`);
-  if (text == null) throw new Error("No adapter \"agent-skills\" is installed.");
-  return loadAdapter(text);
-}
-
 /** Does this owner's terminal still exist? */
 export function ownerAlive(owner) {
   return Boolean(owner?.terminal) && panes().some((p) => p.terminal === owner.terminal);
@@ -77,10 +59,10 @@ export const liveAgents = (skip) => agentChoices({ panes: panes(), tabs: tabs(),
  * Open a tab named `name` running the phase's agent with `message` as its first message. Resolves
  * to { terminal, tab, session, at } (what the owner record needs) once the terminal shows up.
  */
-export async function startAgent(cx, { folder, adapter, model, name, message }) {
+export async function startAgent(cx, { folder, model, name, message }) {
   const session = randomUUID();
   const before = new Set(panes().map((p) => p.terminal).filter(Boolean));
-  run("tab.new", { name, folder, argv: agentArgv(adapter, { ...model, session }), task: message, focus: false });
+  run("tab.new", { name, folder, argv: agentArgv({ ...model, session }), task: message, focus: false });
   for (let i = 0; i < 50; i++) {
     await cx.sleep(200);
     const found = findNewTerminal({ tabs: tabs(), panes: panes(), name, before });

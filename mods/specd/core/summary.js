@@ -1,10 +1,13 @@
 // One row of the spec list. Pure: the caller reads the files and passes their text.
+import { parseFrontmatter, jiraOf } from "./layout.js";
 
-/** Text of the first ATX heading outside code fences, or null. */
+/** The title of a document: its frontmatter `title`, else its first ATX heading outside code fences, or null. */
 export function docTitle(text) {
   if (typeof text !== "string") return null;
+  const { data, body } = parseFrontmatter(text);
+  if (data.title) return data.title;
   let fence = null;
-  for (const line of text.split("\n")) {
+  for (const line of body.split("\n")) {
     const f = /^ {0,3}(`{3,}|~{3,})/.exec(line);
     if (f) {
       if (!fence) fence = f[1][0];
@@ -18,12 +21,12 @@ export function docTitle(text) {
   return null;
 }
 
-/** Items to dispatch in a manifest.json or tasks.json text: done ones don't count. */
+/** Items to dispatch in a manifest.json text. */
 function taskCount(text) {
   if (typeof text !== "string") return null;
   try {
     const items = JSON.parse(text)?.items;
-    return Array.isArray(items) ? items.filter((i) => !i?.done).length : null;
+    return Array.isArray(items) ? items.length : null;
   } catch {
     return null;
   }
@@ -33,6 +36,7 @@ function taskCount(text) {
 export function summarize(state, { docText, tasksText }) {
   return {
     id: state.id,
+    jira: jiraOf(state.id),
     title: docTitle(docText) ?? state.id,
     phase: state.phase,
     status: state.status,

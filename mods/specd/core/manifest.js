@@ -14,14 +14,13 @@ export const DECOMPOSE_SCHEMA = {
       type: "array",
       items: {
         type: "object",
-        required: ["id", "title", "kind", "repo", "deps", "done", "source"],
+        required: ["id", "title", "kind", "repo", "deps", "source"],
         properties: {
           id: { type: "string" },
           title: { type: "string" },
           kind: { type: "string", enum: ["task", "checkpoint"] },
           repo: { type: "string" },
           deps: { type: "array", items: { type: "string" } },
-          done: { type: "boolean" },
           checks: { type: "array", items: { type: "string" } },
           notes: { type: "string" },
           source: {
@@ -62,7 +61,6 @@ export function decomposePrompt({ docs, repos, previous, note }) {
     "- When one task appears twice (a plan section and again in a checklist or task list), make one item, and point its source at the place with the fuller description.",
     "- A checkpoint item (kind \"checkpoint\") is only for a gate the documents give its own section, heading or checklist entry: it runs checks and changes nothing. Give it deps (the items it gates) and checks (what to verify). A one-line note inside a phase is not a checkpoint; leave it out. Everything else is kind \"task\".",
     "- deps are ids of items that must finish first. Take them from what the documents say (Dependencies, needs, after, blocked by, phase and story order, contract-first ordering across repos), and from explicit advice to run tasks one after another (for example because they edit the same file). List direct dependencies only. Never add a dependency the documents do not support, and no cycles.",
-    "- done: true for work the documents mark finished (checked boxes, struck-out, done, completed). Done items stay in the list, so that others can depend on them.",
     "- repo: exactly one of the repository paths below, chosen from an explicit tag or Repo: line, else from the file paths the item touches, else the only repository. Never invent a path.",
     "- source: the file and the 1-based line range (as numbered below) that holds the item's full description: its heading, details, acceptance criteria and notes, nothing of the next item. The worker is shown exactly these lines, so include everything it needs. For a grouped item use the range that spans its group.",
     "- id: short, lowercase letters, digits and dashes, unique. Use t<N> when the documents number their tasks (task 3 is t3), otherwise a short slug such as foundation or us1. Use c1, c2 and so on for checkpoints. title: the document's own task title, without a Task N prefix. notes: constraints the worker must know that are not in its source lines (such as advice from another section), or an empty string.",
@@ -70,7 +68,7 @@ export function decomposePrompt({ docs, repos, previous, note }) {
     `Git repositories in the folder: ${repos.map((r) => JSON.stringify(r)).join(", ")}`,
   ];
   if (previous?.length) {
-    parts.push("", "An earlier version of this list exists. Keep the id and title of any item whose work is unchanged; add, remove or change only what the documents now say differently:", JSON.stringify(previous.map(({ id, title, kind, deps, done }) => ({ id, title, kind, deps, done }))));
+    parts.push("", "An earlier version of this list exists. Keep the id and title of any item whose work is unchanged; add, remove or change only what the documents now say differently:", JSON.stringify(previous.map(({ id, title, kind, deps }) => ({ id, title, kind, deps }))));
   }
   if (note?.trim()) parts.push("", "The person reviewing the list asks for this. Follow it where the documents allow:", note.trim());
   for (const d of docs) parts.push("", `=== ${d.file} (${d.role}) ===`, numbered(d.text));
@@ -123,7 +121,7 @@ export function normalizeItems(items) {
 /** One item for the whole spec (a small ticket with no plan). */
 export function singleItem({ title, file, text, repo }) {
   const clean = title.replace(/^#+\s*/, "").replace(/^[A-Z][A-Z0-9]+-\d+\s*[:\-–]?\s*/, "").trim() || title;
-  return [{ id: "one", title: clean, kind: "task", repo, deps: [], done: false, notes: "", source: { file, startLine: 1, endLine: text.split("\n").length } }];
+  return [{ id: "one", title: clean, kind: "task", repo, deps: [], notes: "", source: { file, startLine: 1, endLine: text.split("\n").length } }];
 }
 
 /** The repo a one-task dispatch runs in: the folder when it is a repo, else the only one. Throws a message naming the task. */
@@ -134,19 +132,13 @@ export function singleRepo(repos, title) {
   throw new Error(`Can't tell which repository "${title}" runs in: this folder isn't a git repository and holds ${repos.join(", ")}. Approve the spec so it gets a plan, or use the spec as the plan.`);
 }
 
-/** What gets dispatched: not the done items, and no waiting for them. */
-export function activeItems(items) {
-  const done = new Set(items.filter((i) => i.done).map((i) => i.id));
-  return items.filter((i) => !i.done).map((i) => ({ ...i, deps: (i.deps ?? []).filter((d) => !done.has(d)) }));
-}
-
 export function makeManifest({ spec, via, items, docs, note }) {
   return { manifest: MANIFEST_VERSION, spec, via, ...(note?.trim() ? { note: note.trim() } : {}), items, hashes: Object.fromEntries(docs.map((d) => [d.file, hashText(d.text)])) };
 }
 
-/** Do two lists dispatch the same work? Ids, titles, kinds, repos, deps and done marks; not source lines. */
+/** Do two lists dispatch the same work? Ids, titles, kinds, repos, deps; not source lines. */
 export function sameList(a, b) {
-  const key = (xs) => JSON.stringify(xs.map((i) => [i.id, i.title, i.kind, i.repo, [...(i.deps ?? [])].sort(), Boolean(i.done)]));
+  const key = (xs) => JSON.stringify(xs.map((i) => [i.id, i.title, i.kind, i.repo, [...(i.deps ?? [])].sort()]));
   return key(a) === key(b);
 }
 
@@ -159,7 +151,7 @@ export function changedFiles(manifest, docs) {
 
 /** One line for the person: what a re-derive changed. `files`: what changed, or a reason such as "Asked again". */
 export function describeChange(files, before, after) {
-  const a = activeItems(before), b = activeItems(after);
+  const a = before, b = after;
   const titles = (xs) => new Set(xs.map((x) => x.title));
   const added = b.filter((x) => !titles(a).has(x.title)).map((x) => x.title);
   const removed = a.filter((x) => !titles(b).has(x.title)).map((x) => x.title);

@@ -2,22 +2,19 @@
 // Never start async work from render(): work starts in init, timers or commands.
 import { View, div } from "gpui-kit";
 import { ScrollHandle, InputState } from "gpui-base";
-import { readTextFile, focused, spaces, props, panes, run, shared, setShared, theme, nextCommand, watchFolder, window, notify, openOverlay, closeOverlay, checking, pickFiles, pickFolder } from "herdr";
+import { readTextFile, focused, spaces, props, panes, run, shared, setShared, theme, nextCommand, watchFolder, window, notify, openOverlay, closeOverlay, checking, pickFolder } from "herdr";
 import { pieces } from "./core/pieces.js";
 import { placeFor, isTabCopy, commandOf, requestFor, takeRequest, tabHost, folderFor } from "./core/place.js";
 import { roundChanges } from "./core/rounds.js";
-import { loadSpecs, loadSpec, saveState, createState, usedIds, lastRound, specsDir, adoptFiles, saveRound, scanFound, dismissFound, adoptFound, relocatePlan, plansNaming } from "./io/files.js";
-import { adapterFor, defaultAdapter, loadAdapterById, folderConfig, folderConfigText, saveFolderInstructions, ownerAlive, liveAgents, startAgent, sendMessage, instructCoordinators } from "./io/agents.js";
+import { loadSpecs, loadSpec, saveState, createState, usedIds, lastRound, specsDir, saveRound } from "./io/files.js";
+import { modelsFor, folderConfig, folderConfigText, saveFolderInstructions, ownerAlive, liveAgents, startAgent, sendMessage, instructCoordinators } from "./io/agents.js";
 import { reviewText } from "./core/review.js";
 import { firstMessage } from "./core/submit.js";
 import { claimOwner, needsOwnerPick } from "./core/owner.js";
 import { submitReview, setOwner, approve as approveState, shownDocPath, skipPlan } from "./core/state.js";
-import { suggestId } from "./core/adopt.js";
-import { unseen, suggestId as suggestFromHeading } from "./core/found.js";
-import { adoptView } from "./ui/adopt.js";
+import { FLOW } from "./core/flow.js";
 import { newView } from "./ui/new.js";
 import { planNewSpec, autoReview, planApproval, approveBlock } from "./core/newspec.js";
-import { planNote } from "./core/tasks.js";
 import { sameList } from "./core/manifest.js";
 import { loadPlanned, loadBuildItems, claudeLlm } from "./io/manifest.js";
 import { lineStarts } from "./core/anchors.js";
@@ -31,13 +28,12 @@ import { settingsView } from "./ui/settings.js";
 import { dispatchView } from "./ui/dispatch.js";
 import { resolveInstructions, folderInstructions, parseUserInstructions, appliesNote } from "./core/agents.js";
 import { userInstructions, saveUserInstructions, INSTRUCTIONS_KEY } from "./io/settings.js";
-import { dispatchRows, previewArgvs, runDispatch, dispatchSummary, errorsMessage } from "./core/dispatch.js";
+import { dispatchRows, previewArgvs, runDispatch, dispatchSummary } from "./core/dispatch.js";
 import { addTask, startTask, writePromptFile, parentMode, listTasks, workerModel } from "./io/herdr-task.js";
 import { buildView } from "./ui/build.js";
 import { buildGroups, repoFolders, shouldPoll, POLL_MS as BUILD_POLL_MS } from "./core/build.js";
 
 const POLL_MS = 1000; // a safety net under watchFolder: the view is never more than this stale
-const RELOCATE_MS = 10000; // how often a missing plan is looked for elsewhere (it walks the folder)
 
 export default class Specd extends View {
   init(_props, cx) {
@@ -46,8 +42,6 @@ export default class Specd extends View {
     this.folder = folderFor({ prop: props()?.folder, focused: focused(), spaces: spaces() });
     this.specs = [];
     this.errors = [];
-    this.found = []; // specs written outside specd (S11)
-    this.announced = new Set(); // found paths already notified
     this.selected = null; // spec ID
     this.spec = null; // { state, path, doc }
     this.pieces = [];
@@ -104,17 +98,13 @@ export default class Specd extends View {
     this.input.on("submit", (_e, cx) => this.add(cx));
     this.editInput = InputState.new({ placeholder: "Edit the comment" });
     this.editInput.on("submit", (_e, cx) => this.saveEdit(cx));
-    this.adopting = props()?.adopt ? { spec: null, plan: null, tasks: null } : null; // the adopt form's picked files
-    this.adoptInput = InputState.new({ placeholder: "PROJ-9" });
-    this.adoptError = null;
-    this.adoptInput.on("submit", (_e, cx) => this.submitAdopt(cx));
     this.newInputs = {
       id: InputState.new({ placeholder: "PROJ-9" }),
       brief: InputState.new({ placeholder: "What should be built?" }),
       model: InputState.new({ placeholder: "opus" }),
       effort: InputState.new({ placeholder: "high" }),
     };
-    this.creating = props()?.new ? { adapter: "agent-skills", folder: this.folder } : null; // the New spec dialog
+    this.creating = props()?.new ? { folder: this.folder } : null; // the New spec dialog
     this.newError = null;
     this.newInputs.id.on("submit", (_e, cx) => this.startNew(cx));
     this.newInputs.brief.on("submit", (_e, cx) => this.startNew(cx));
@@ -182,15 +172,14 @@ export default class Specd extends View {
   }
 
   // Panel copy: take the focused space's folder while at the list. With a spec, the New spec form
-  // or the Adopt form open the folder stays until Back or Cancel. True when the folder changed.
+  // form open the folder stays until Back or Cancel. True when the folder changed.
   syncFolder(cx) {
-    if (!this.follow || this.zoom || this.selected != null || this.creating || this.adopting) return false;
+    if (!this.follow || this.zoom || this.selected != null || this.creating) return false;
     const next = folderFor({ prop: props()?.folder, focused: focused(), spaces: spaces() });
     if (next === this.folder || (next == null && this.folder)) return false; // focus on a pane with no folder keeps the last one
     this.folder = next;
     this.specs = [];
     this.errors = [];
-    this.found = [];
     this.listKey = null;
     this.startWatch(cx);
     cx.spawn(async (cx) => { if (await this.reload()) cx.notify(); });
@@ -232,9 +221,7 @@ export default class Specd extends View {
     this.lastReq = r.at;
     this.settingsPage = false;
     this.creating = null;
-    this.adopting = null;
     this.newError = null;
-    this.adoptError = null;
     if (r.cmd === "open") {
       if (this.folder) await this.back();
       else { this.selected = null; this.spec = null; }
@@ -379,11 +366,9 @@ export default class Specd extends View {
         this.listKey = next;
         this.specs = summaries;
         this.errors = errors;
-        if (await this.scan(summaries)) changed = true;
       } else {
         try {
-          let spec = await loadSpec(this.folder, this.selected);
-          if (await this.relocate(spec)) spec = await loadSpec(this.folder, this.selected);
+          const spec = await loadSpec(this.folder, this.selected);
           const last = await lastRound(this.folder, spec.state);
           const ready = autoReview(spec.state, spec.doc, last?.doc ?? null);
           if (ready) {
@@ -409,71 +394,6 @@ export default class Specd extends View {
     } finally {
       this.busy = false;
     }
-  }
-
-  // The plan agent saved its plan somewhere else than asked: find it by its `Source spec:` line and
-  // record where it is. Throttled, since it walks the folder. True when the state was saved.
-  async relocate(spec) {
-    if (spec.state.phase !== "plan" || spec.doc != null || Date.now() - (this.relocatedAt ?? 0) < RELOCATE_MS) return false;
-    this.relocatedAt = Date.now();
-    const moved = await relocatePlan(this.folder, spec.state);
-    if (!moved) return false;
-    await saveState(this.folder, moved);
-    notify({ title: `Found the plan for ${moved.id}`, body: moved.paths.plan, level: "info" });
-    return true;
-  }
-
-  // S11: look for specs nobody registered; one notification per new path. True when the list changed.
-  async scan(summaries) {
-    let found;
-    try {
-      this.adapter ??= await defaultAdapter();
-      found = await scanFound(this.folder, this.adapter, summaries.map((s) => s.specPath).filter(Boolean));
-    } catch {
-      return false;
-    }
-    for (const f of unseen(found, this.announced)) {
-      this.announced.add(f.path);
-      notify({ title: `New spec found: ${f.path.split("/").pop()}`, body: f.path, level: "info" });
-    }
-    const key = JSON.stringify(found);
-    const changed = key !== this.foundKey;
-    this.foundKey = key;
-    this.found = found;
-    return changed;
-  }
-
-  dismissFound(f, cx) {
-    cx.spawn(async (cx) => {
-      try {
-        await dismissFound(this.folder, f.path);
-      } catch (e) {
-        this.noteError = `Couldn't dismiss: ${e.message ?? e}`;
-      }
-      this.listKey = null;
-      if (await this.reload()) cx.notify();
-    });
-  }
-
-  // Adopt a found spec: straight away when the path names the ID, else ask (prefilled).
-  adoptFound(f, cx) {
-    cx.spawn(async (cx) => {
-      try {
-        if (f.id) {
-          const state = await adoptFound(this.folder, this.adapter, f, f.id);
-          await this.open(state.id);
-        } else {
-          const text = await readTextFile(`${this.folder}/${f.path}`);
-          this.adopting = { spec: `${this.folder}/${f.path}`, plan: null, tasks: null, found: f };
-          this.adoptInput.set_value(suggestFromHeading(text ?? ""));
-          this.adoptError = null;
-        }
-      } catch (e) {
-        this.adoptError = String(e?.message ?? e);
-        this.listKey = null;
-      }
-      cx.notify();
-    });
   }
 
   // ---- comments: handlers run from events, never from render() ---------------------------------
@@ -566,7 +486,7 @@ export default class Specd extends View {
   // ---- owner: claim a live agent terminal as the phase's owner ------------------------------------
 
   // The picker, when `phase` has no live owner and live agent terminals exist. `resume` is what to
-  // run once one is picked ("submit" | "approve" | "errors"); `title` words the question.
+  // run once one is picked ("submit" | "approve"); `title` words the question.
   // True when the picker was opened (the caller stops and waits).
   askOwner(cx, phase, resume, title) {
     const owner = this.spec.state.owners?.[phase];
@@ -589,7 +509,6 @@ export default class Specd extends View {
   resumeAfterOwner(cx, resume, fresh) {
     if (resume === "submit") this.submit(cx, fresh);
     else if (resume === "approve") this.approve(cx, fresh);
-    else if (resume === "errors") this.sendErrorsToPlan(cx, fresh);
   }
 
   pickOwner(choice, cx) {
@@ -653,8 +572,8 @@ export default class Specd extends View {
         if (ownerAlive(owner)) {
           await sendMessage(owner.terminal, text);
         } else {
-          const { adapter, models } = await adapterFor(this.folder, state);
-          const started = await startAgent(cx, { folder: this.folder, adapter, model: models[phase], name: `${state.id} ${phase}`, message: firstMessage(file, text) });
+          const models = await modelsFor(this.folder, state);
+          const started = await startAgent(cx, { folder: this.folder, model: models[phase], name: `${state.id} ${phase}`, message: firstMessage(file, text) });
           next = setOwner(next, phase, started);
         }
         sent = true;
@@ -691,15 +610,13 @@ export default class Specd extends View {
     cx.notify();
     cx.spawn(async (cx) => {
       try {
-        const { adapter } = await adapterFor(this.folder, state);
         const config = await folderConfig(this.folder);
-        const plan = planApproval({ adapter, state, config });
-        const planSeen = await plansNaming(this.folder, state.paths.spec); // older plans for this spec, so they're not taken for the new one
+        const plan = planApproval({ state, config });
         const owner = state.owners?.plan;
         let started = null;
         if (ownerAlive(owner)) await sendMessage(owner.terminal, plan.message);
-        else started = await startAgent(cx, { folder: this.folder, adapter, model: plan.model, name: `${state.id} plan`, message: plan.message });
-        const next = started ? setOwner({ ...plan.state, planSeen }, "plan", started) : { ...plan.state, planSeen };
+        else started = await startAgent(cx, { folder: this.folder, model: plan.model, name: `${state.id} plan`, message: plan.message });
+        const next = started ? setOwner(plan.state, "plan", started) : plan.state;
         await saveState(this.folder, next);
         this.spec = { ...this.spec, state: next, path: shownDocPath(this.folder, next), doc: null }; // the plan's path, not the spec's
         this.pieces = [];
@@ -745,7 +662,7 @@ export default class Specd extends View {
     const d = this.dispatching;
     if (!d?.rows) return;
     const created = this.spec?.state.dispatch?.created ?? {};
-    d.previews = previewArgvs(d.rows, created, { review: d.review, adapter: d.adapter, parentMode: d.parentMode });
+    d.previews = previewArgvs(d.rows, created, { review: d.review, parentMode: d.parentMode });
   }
 
   // A spec in review skips the plan phase: "spec" (its own text is the plan) or "single" (one task).
@@ -772,10 +689,9 @@ export default class Specd extends View {
   }
 
   async listRows(target, r) {
-    const { adapter } = await adapterFor(this.folder, target);
     const config = await folderConfig(this.folder);
     const instructions = this.workerInstructions(config);
-    return { adapter, instructions, rows: dispatchRows({ tasks: { items: r.items }, state: target, adapter, config, folder: this.folder, planText: r.planText ?? "", docs: r.docs, workerModel: await workerModel(), instructions: instructions.text }) };
+    return { instructions, rows: dispatchRows({ tasks: { items: r.items }, state: target, config, folder: this.folder, planText: r.planText ?? "", docs: r.docs, workerModel: await workerModel(), instructions: instructions.text }) };
   }
 
   // Preview: the list from manifest.json, worked out again (one model call) when there is none yet,
@@ -791,18 +707,18 @@ export default class Specd extends View {
       return;
     }
     const review = this.dispatching?.review ?? Boolean(state.dispatch?.review);
-    this.dispatching = { loading: true, mode, legacy: /\.json$/i.test(target.paths.tasks ?? "") };
+    this.dispatching = { loading: true, mode };
     this.noteError = null;
     cx.notify();
     cx.spawn(async (cx) => {
       try {
         const r = await loadPlanned(this.folder, target, { llm: this.llm, note, force });
         if (r.errors) {
-          this.dispatching = { mode, errors: r.errors, warnings: r.warnings ?? [], legacy: Boolean(r.legacy) };
+          this.dispatching = { mode, errors: r.errors };
         } else {
-          const { adapter, rows, instructions } = await this.listRows(target, r);
+          const { rows, instructions } = await this.listRows(target, r);
           this.dispatching = {
-            mode, target, adapter, rows, instructions, planned: r, errors: [], warnings: r.warnings ?? [], legacy: Boolean(r.legacy), changed: r.changed, done: r.done, review,
+            mode, target, rows, instructions, planned: r, errors: [], changed: r.changed, review,
             parentMode: await parentMode(this.folder, state), summary: dispatchSummary(rows, state.dispatch ?? {}),
           };
           this.refreshPreviews();
@@ -816,7 +732,7 @@ export default class Specd extends View {
 
   askAgain(cx) {
     const d = this.dispatching;
-    if (!d?.rows || d.running || d.legacy || d.mode === "single") return;
+    if (!d?.rows || d.running || d.mode === "single") return;
     const note = this.noteInput.value().trim();
     this.noteInput.set_value("");
     this.openDispatch(cx, { mode: d.mode, note });
@@ -829,20 +745,17 @@ export default class Specd extends View {
     const instructionsChanged = now.text !== d.instructions?.text || now.from !== d.instructions?.from;
     let r = d.planned;
     let derived = false;
-    if (!d.legacy) {
-      d.checking = true;
-      const fresh = await loadPlanned(this.folder, d.target, { llm: this.llm });
-      d.checking = false;
-      if (fresh.errors) throw new Error(`Couldn't check the plan again: ${fresh.errors.join(" ")}`);
-      if (fresh.derived) { r = fresh; derived = true; }
-    }
+    d.checking = true;
+    const fresh = await loadPlanned(this.folder, d.target, { llm: this.llm });
+    d.checking = false;
+    if (fresh.errors) throw new Error(`Couldn't check the plan again: ${fresh.errors.join(" ")}`);
+    if (fresh.derived) { r = fresh; derived = true; }
     if (!derived && !instructionsChanged) return true;
     const before = d.rows.map((row) => row.item);
     const { rows, instructions } = await this.listRows(d.target, r);
     d.rows = rows; // same work: the prompts carry the new text
     d.instructions = instructions;
     d.planned = r;
-    if (derived) d.done = r.done;
     if (!instructionsChanged && sameList(before, r.items)) return true;
     d.changed = instructionsChanged ? "Instructions changed. Check the list, then confirm again."
       : `${r.changed ?? "The documents changed, so the list was worked out again"}. Check it, then confirm again.`;
@@ -881,7 +794,7 @@ export default class Specd extends View {
       this.spec = { ...this.spec, state };
     };
     const r = await runDispatch({
-      rows: d.rows, dispatch: state.dispatch ?? {}, review: d.review, adapter: d.adapter, parentMode: d.parentMode,
+      rows: d.rows, dispatch: state.dispatch ?? {}, review: d.review, parentMode: d.parentMode,
       add: addTask, start: startTask, writePrompt: writePromptFile,
       save: async (dispatch) => { await keep({ ...state, dispatch }); d.summary = dispatchSummary(d.rows, dispatch); this.refreshPreviews(); cx.notify(); },
     });
@@ -901,42 +814,11 @@ export default class Specd extends View {
     cx.notify();
   }
 
-  sendErrorsToPlan(cx, fresh = false) {
-    const d = this.dispatching;
-    if (!d?.errors?.length || d.sending) return;
-    if (!fresh && this.askOwner(cx, "plan", "errors", "Send these errors to which agent?")) return;
-    d.sending = true;
-    d.error = null;
-    cx.notify();
-    cx.spawn(async (cx) => {
-      try {
-        const { state } = this.spec;
-        const text = errorsMessage(state.paths.tasks, d.errors);
-        const owner = state.owners?.plan;
-        if (ownerAlive(owner)) {
-          await sendMessage(owner.terminal, text);
-        } else {
-          const { adapter, models } = await adapterFor(this.folder, state);
-          const started = await startAgent(cx, { folder: this.folder, adapter, model: models.plan, name: `${state.id} plan`, message: firstMessage(state.paths.tasks, text) });
-          const next = setOwner(state, "plan", started);
-          await saveState(this.folder, next);
-          this.spec = { ...this.spec, state: next };
-        }
-        this.dispatching = null;
-      } catch (e) {
-        d.error = `Couldn't send: ${e.message ?? e}`;
-        d.sending = false;
-      }
-      cx.notify();
-    });
-  }
-
   // ---- new spec (S1): handlers only ------------------------------------------------------------
 
   async fillModels() {
     try {
-      const adapter = await loadAdapterById(this.creating.adapter);
-      const m = adapter.phases.spec;
+      const m = FLOW.phases.spec;
       this.newInputs.model.set_value(m.model);
       this.newInputs.effort.set_value(m.effort ?? "");
     } catch (e) {
@@ -945,7 +827,7 @@ export default class Specd extends View {
   }
 
   startNewForm(cx) {
-    this.creating = { adapter: "agent-skills", folder: this.folder };
+    this.creating = { folder: this.folder };
     this.newError = null;
     this.newInputs.id.set_value("");
     this.newInputs.brief.set_value("");
@@ -973,18 +855,17 @@ export default class Specd extends View {
     cx.spawn(async (cx) => {
       let id = null;
       try {
-        const adapter = await loadAdapterById(this.creating.adapter);
         const config = await folderConfig(this.folder);
         const model = this.newInputs.model.value().trim();
         const effort = this.newInputs.effort.value().trim();
         const { state, model: chosen, message } = planNewSpec({
-          adapter, config, id: this.newInputs.id.value(), brief: this.newInputs.brief.value(),
+          config, id: this.newInputs.id.value(), brief: this.newInputs.brief.value(),
           existingIds: await usedIds(this.folder),
           models: model ? { spec: { model, ...(effort ? { effort } : {}) } } : undefined,
         });
         id = state.id;
         await createState(this.folder, state);
-        const started = await startAgent(cx, { folder: this.folder, adapter, model: chosen, name: `${state.id} spec`, message });
+        const started = await startAgent(cx, { folder: this.folder, model: chosen, name: `${state.id} spec`, message });
         await saveState(this.folder, setOwner(state, "spec", started));
         this.creating = null;
         await this.open(state.id);
@@ -1002,55 +883,6 @@ export default class Specd extends View {
     this.creating = null;
     this.newError = null;
     cx.spawn(async (cx) => { await this.open(id); cx.notify(); });
-  }
-
-  // ---- adopt (S2): handlers only ---------------------------------------------------------------
-
-  startAdopt(cx) {
-    this.adopting = { spec: null, plan: null, tasks: null };
-    this.adoptInput.set_value("");
-    this.adoptError = null;
-    cx.notify();
-  }
-
-  pickAdopt(key, cx) {
-    cx.spawn(async (cx) => {
-      const picked = await pickFiles({ prompt: { spec: "Choose the spec (markdown)", plan: "Choose the plan (markdown)", tasks: "Choose the task list (todo.md, tasks.md or tasks.json)" }[key] });
-      const path = picked?.[0];
-      if (path) {
-        this.adopting = { ...this.adopting, [key]: path };
-        // Prefill the ID from the spec's name, but never over what the person typed.
-        if (key === "spec" && !this.adoptInput.value().trim()) this.adoptInput.set_value(suggestId(path));
-        this.adoptError = null;
-      }
-      cx.notify();
-    });
-  }
-
-  clearAdopt(key, cx) {
-    this.adopting = { ...this.adopting, [key]: null };
-    cx.notify();
-  }
-
-  submitAdopt(cx) {
-    if (this.adoptBusy) return;
-    this.adoptBusy = true;
-    cx.spawn(async (cx) => {
-      try {
-        const f = this.adopting.found;
-        const state = f
-          ? await adoptFound(this.folder, this.adapter ?? (this.adapter = await defaultAdapter()), f, this.adoptInput.value())
-          : await adoptFiles(this.folder, { ...this.adopting, id: this.adoptInput.value() });
-        this.adopting = null;
-        this.adoptError = null;
-        await this.open(state.id);
-      } catch (e) {
-        this.adoptError = String(e?.message ?? e);
-      } finally {
-        this.adoptBusy = false;
-      }
-      cx.notify();
-    });
   }
 
   async open(id) {
@@ -1088,13 +920,9 @@ export default class Specd extends View {
     else if (c === "one-task") this.skip("single", cx);
     else if (c === "spec-as-plan") this.skip("spec", cx);
     else if (c === "new") {
-      this.creating = { adapter: "agent-skills", folder: this.folder };
+      this.creating = { folder: this.folder };
       await this.fillModels();
     } else if (c === "settings") this.openSettings(cx);
-    else if (c === "adopt") {
-      this.adopting = { spec: null, plan: null, tasks: null };
-      this.adoptInput.set_value("");
-    }
   }
 
   // The width rule every view reads: the layout now, and the hook that keeps viewW current.
@@ -1118,21 +946,15 @@ export default class Specd extends View {
           onChangeFolder: (cx) => this.changeNewFolder(cx), onOpenUsed: (id, cx) => this.openUsed(id, cx),
           onStart: (cx) => this.startNew(cx), onCancel: (cx) => { this.creating = null; this.newError = null; cx.notify(); }, ...this.fit() }));
     }
-    if (this.adopting) {
-      return div().size_full().bg(t.background).text_color(t.foreground).child(
-        adoptView({ t, form: this.adopting, input: this.adoptInput, error: this.adoptError,
-          onPick: (k, cx) => this.pickAdopt(k, cx), onClear: (k, cx) => this.clearAdopt(k, cx),
-          onSubmit: (cx) => this.submitAdopt(cx), onCancel: (cx) => { this.adopting = null; this.adoptError = null; cx.notify(); }, ...this.fit() }));
-    }
     if (this.selected == null) {
       return div().size_full().bg(t.background).text_color(t.foreground).child(
-        list({ t, specs: this.specs, errors: this.errors, found: this.found, onFoundAdopt: (f, cx) => this.adoptFound(f, cx), onFoundDismiss: (f, cx) => this.dismissFound(f, cx), onSettings: (cx) => this.openSettings(cx), onAdopt: (cx) => this.startAdopt(cx), onNew: (cx) => this.startNewForm(cx), onOpen: (id, cx) => cx.spawn(async (cx) => { await this.open(id); cx.notify(); }), ...this.fit() }));
+        list({ t, specs: this.specs, errors: this.errors, onSettings: (cx) => this.openSettings(cx), onNew: (cx) => this.startNewForm(cx), onOpen: (id, cx) => cx.spawn(async (cx) => { await this.open(id); cx.notify(); }), ...this.fit() }));
     }
     if (this.dispatching && this.spec) {
       return div().size_full().bg(t.background).text_color(t.foreground).child(
         dispatchView({ t, d: this.dispatching, created: this.spec.state.dispatch?.created, noteInput: this.noteInput,
           onConfirm: (cx) => this.confirmDispatch(cx), onToggle: (cx) => this.toggleDispatchReview(cx),
-          owner: this.ownerPick ? this.ownerProps("plan") : null, onSendToPlan: (cx) => this.sendErrorsToPlan(cx), onRetry: (cx) => this.openDispatch(cx, { force: true }),
+          onRetry: (cx) => this.openDispatch(cx, { force: true }),
           onAskAgain: (cx) => this.askAgain(cx), onClose: (cx) => { this.dispatching = null; cx.notify(); }, ...this.fit() }));
     }
     if (!this.spec) {
@@ -1151,7 +973,7 @@ export default class Specd extends View {
           onRemove: (i, cx) => this.remove(i, cx), submitting: this.submitting, onSubmit: (cx) => this.submit(cx),
           owner: this.spec.state.phase === "spec" || this.spec.state.phase === "plan" ? this.ownerProps() : null, approveBlock: approveBlock(this.spec.state), approving: this.approving, approveLabel: this.spec.state.phase === "plan" ? "Approve plan" : "Approve spec", onApprove: this.spec.state.phase === "spec" || this.spec.state.phase === "plan" ? (cx) => this.approve(cx) : null,
           onSkip: this.spec.state.phase === "spec" ? (mode, cx) => this.skip(mode, cx) : null,
-          planCheck: this.spec.state.phase === "plan" && this.spec.doc != null ? planNote(this.spec.doc, this.spec.state.paths.spec) : null, onJump: (i, cx) => this.jump(i, cx) },
+          onJump: (i, cx) => this.jump(i, cx) },
         layout: layoutFor(this.viewW), onViewSize: (w, cx) => { if (Math.abs(w - this.viewW) > 2) { this.viewW = w; cx.notify(); } },
         diagrams: { store: this.diagrams, availW: this.docW - (layoutFor(this.viewW) === "narrow" ? 24 : 48), onOpen: (p, cx) => this.openZoom(p, cx),
           onSize: (w, cx) => { if (Math.abs(w - this.docW) > 4) { this.docW = w; cx.notify(); } },
