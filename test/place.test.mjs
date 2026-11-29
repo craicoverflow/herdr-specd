@@ -12,11 +12,10 @@ test("commandOf names the palette command from the props it opens with", () => {
   assert.equal(commandOf({}), "open");
   assert.equal(commandOf(undefined), "open");
   assert.equal(commandOf({ new: true }), "new");
-  assert.equal(commandOf({ adopt: true }), "adopt");
 });
 
 test("isTabCopy: the palette's tab copies, never the panel copy", () => {
-  for (const p of [{ tab: true }, { new: true }, { adopt: true }]) assert.equal(isTabCopy(p), true);
+  for (const p of [{ tab: true }, { new: true }]) assert.equal(isTabCopy(p), true);
   for (const p of [{}, undefined, null, { folder: "/x" }, { diagram: {} }]) assert.equal(isTabCopy(p), false);
 });
 
@@ -26,7 +25,7 @@ test("requestFor keeps the command, its props and the time", () => {
 });
 
 test("takeRequest: a fresh request is taken once", () => {
-  const r = requestFor("adopt", { adopt: true }, 1000);
+  const r = requestFor("new", { new: true }, 1000);
   assert.deepEqual(takeRequest(r, 0, 2000), r);
   assert.equal(takeRequest(r, 1000, 2000), null, "already taken");
   assert.equal(takeRequest(r, 1500, 2000), null, "an older one than the last taken");

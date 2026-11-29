@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { reviewText } from "../mods/specd/core/review.js";
 
 // The spec's example, with its header count corrected to the two comments it shows.
-const expected = `Review of specs/PROJ-123/spec.md, round 2: 2 comments.
+const expected = `Review of specs/PROJ-123-export-csv-spec.md, round 2: 2 comments.
 
 1. Lines 42-44
    > The person opens the pane from the spec's card or the palette.
@@ -16,7 +16,7 @@ const expected = `Review of specs/PROJ-123/spec.md, round 2: 2 comments.
 Please address each comment by number, edit the file in place, and say what changed for each.`;
 
 test("matches the spec's example byte for byte", () => {
-  const out = reviewText("specs/PROJ-123/spec.md", 2, [
+  const out = reviewText("specs/PROJ-123-export-csv-spec.md", 2, [
     { lines: [42, 44], quote: "The person opens the pane from the spec's card or the palette.", body: "Which card? There's no spec card in the MVP." },
     { lines: [118, 118], quote: "Outdated", body: "Say what happens to an outdated comment on Submit." },
   ]);

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { pieces } from "../mods/specd/core/pieces.js";
 
-const doc = readFileSync(new URL("./fixtures/specs/PROJ-123/spec.md", import.meta.url), "utf8");
+const doc = readFileSync(new URL("./fixtures/specs/PROJ-123-export-csv-spec.md", import.meta.url), "utf8");
 const ps = pieces(doc);
 
 test("fixture spec has 272 lines", () => {

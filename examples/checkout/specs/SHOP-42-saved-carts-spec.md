@@ -1,3 +1,13 @@
+---
+type: spec
+jira: SHOP-42
+title: Saved carts
+status: draft
+created: 2026-11-29
+plan: "[[SHOP-42-saved-carts-plan]]"
+tasks: "[[SHOP-42-saved-carts-tasks]]"
+---
+
 # Spec: Saved carts
 
 - **ID:** SHOP-42

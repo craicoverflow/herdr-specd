@@ -1,14 +1,13 @@
-// The dispatch list's non-model parts: validation of a decomposition, done items, staleness, prompts.
+// The dispatch list's non-model parts: validation of a decomposition, staleness, prompts.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { checkItems, activeItems, changedFiles, makeManifest, describeChange, singleItem, normalizeItems, decomposePrompt, retryPrompt, viaFor, sameList, singleRepo } from "../mods/specd/core/manifest.js";
-import { buildPrompt, planNote } from "../mods/specd/core/tasks.js";
+import { checkItems, changedFiles, makeManifest, describeChange, singleItem, normalizeItems, decomposePrompt, retryPrompt, viaFor, sameList, singleRepo } from "../mods/specd/core/manifest.js";
+import { buildPrompt } from "../mods/specd/core/tasks.js";
 import { skipPlan } from "../mods/specd/core/state.js";
-import { loadAdapter } from "../mods/specd/core/adapters.js";
 import { readFileSync } from "node:fs";
 
 const docs = [{ file: "plan.md", text: "# A\nbody\n# B\nmore\n", role: "plan" }];
-const item = (o) => ({ id: "t1", title: "A", kind: "task", repo: ".", deps: [], done: false, source: { file: "plan.md", startLine: 1, endLine: 2 }, ...o });
+const item = (o) => ({ id: "t1", title: "A", kind: "task", repo: ".", deps: [], source: { file: "plan.md", startLine: 1, endLine: 2 }, ...o });
 const check = (items) => checkItems(items, { docs, repos: ["."] });
 
 test("a valid decomposition has no errors", () => assert.deepEqual(check([item(), item({ id: "t2", deps: ["t1"], source: { file: "plan.md", startLine: 3, endLine: 4 } })]), []));
@@ -20,10 +19,6 @@ test("errors come all at once: repo, dep, lines, file, duplicate id", () => {
 test("a cycle is an error", () => assert.match(check([item({ deps: ["t2"] }), item({ id: "t2", deps: ["t1"] })])[0], /cycle/));
 test("empty list is an error", () => assert.equal(check([]).length, 1));
 
-test("done items are not dispatched and nothing waits for them", () => {
-  const a = activeItems([item({ done: true }), item({ id: "t2", deps: ["t1"] })]);
-  assert.deepEqual(a.map((i) => [i.id, i.deps]), [["t2", []]]);
-});
 test("a checkpoint with no checks gets one", () => assert.equal(normalizeItems([item({ kind: "checkpoint" })])[0].checks.length, 1));
 test("single item: the heading minus a ticket key, the whole file", () => {
   const [i] = singleItem({ title: "# PROJ-123: Export it", file: "P.md", text: "a\nb", repo: "." });
@@ -46,8 +41,7 @@ test("prompts carry numbered lines, repos, previous items and errors", () => {
 });
 
 test("worker prompt: the source lines, notes, paths; no plan line for a combined doc", () => {
-  const adapter = loadAdapter(readFileSync(new URL("../mods/specd/adapters/agent-skills.json", import.meta.url), "utf8"));
-  const out = buildPrompt(item({ notes: "run after t3", source: { file: "plan.md", startLine: 3, endLine: 4 } }), { adapter, specPath: "/s.md", planPath: "/s.md", docs: { "plan.md": docs[0].text } });
+  const out = buildPrompt(item({ notes: "run after t3", source: { file: "plan.md", startLine: 3, endLine: 4 } }), { specPath: "/s.md", planPath: "/s.md", docs: { "plan.md": docs[0].text } });
   assert.match(out, /# B\nmore/);
   assert.doesNotMatch(out, /# A/);
   assert.match(out, /Notes: run after t3/);
@@ -102,10 +96,4 @@ test("sameList: the same work despite moved source lines; a new dep or title is 
   assert.ok(sameList(a, [item({ source: { file: "plan.md", startLine: 2, endLine: 3 } }), item({ id: "t2", deps: ["t1"] })]));
   assert.ok(!sameList(a, [item(), item({ id: "t2" })]));
   assert.ok(!sameList(a, [item({ title: "Other" }), item({ id: "t2", deps: ["t1"] })]));
-});
-
-test("planNote: native plans need no Source spec line; one naming another spec is an error", () => {
-  assert.deepEqual(planNote("# Plan\n## Task 1", "SPEC.md"), { errors: [], warnings: [] });
-  assert.deepEqual(planNote("Source spec: `SPEC.md`\n# Plan", "repo/SPEC.md").errors, []);
-  assert.match(planNote("Source spec: SPEC-other.md\n# Plan", "SPEC.md").errors[0], /for SPEC-other.md, not SPEC.md/);
 });
