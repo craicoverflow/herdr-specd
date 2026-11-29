@@ -80,24 +80,6 @@ export function approve(s) {
   return next;
 }
 
-/**
- * Skip the plan phase: the spec in review goes straight to build (saved once its dispatch is done).
- * `asPlan`: the spec is also the plan (an RFC, a plan-mode document), so its text is what gets
- * split into tasks. Otherwise the whole spec is one task.
- */
-export function skipPlan(s, { asPlan }) {
-  if (s.phase !== "spec" || s.status !== "review") throw new Error(`Nothing to skip: the spec is ${s.phase === "spec" ? s.status : "past review"}.`);
-  if (s.pending.length > 0) throw new Error(`Submit or remove the ${s.pending.length} pending comment${s.pending.length === 1 ? "" : "s"} first.`);
-  const next = clone(s);
-  // as the plan: the spec's own text is split into tasks; else the whole spec is one task (no plan, no task list)
-  next.skipped = asPlan ? "spec" : "single"; // pathsFor keeps these paths when the record is read again
-  next.paths = asPlan ? { ...next.paths, plan: s.paths.spec } : { spec: s.paths.spec };
-  next.phase = "build";
-  next.status = "approved";
-  next.round = 1;
-  return next;
-}
-
 /** S6: build -> done. */
 export function finishBuild(s) {
   if (s.phase !== "build") throw new Error(`Can't finish: the spec is in ${s.phase}, not build.`);

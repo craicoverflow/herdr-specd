@@ -6,7 +6,7 @@ import {
   MANIFEST_VERSION, DECOMPOSE_SCHEMA, decomposePrompt, checkItems, retryPrompt, normalizeItems, singleItem, singleRepo,
   makeManifest, changedFiles, describeChange, viaFor,
 } from "../core/manifest.js";
-import { resolveRepo } from "../core/dispatch.js";
+import { resolveRepo } from "../core/build.js";
 import { docTitle } from "../core/summary.js";
 import { specsDir } from "./files.js";
 

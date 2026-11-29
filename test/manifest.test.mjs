@@ -2,8 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { checkItems, changedFiles, makeManifest, describeChange, singleItem, normalizeItems, decomposePrompt, retryPrompt, viaFor, sameList, singleRepo } from "../mods/specd/core/manifest.js";
-import { buildPrompt } from "../mods/specd/core/tasks.js";
-import { skipPlan } from "../mods/specd/core/state.js";
+import { skipPlan } from "./support/skip-plan.mjs";
 import { readFileSync } from "node:fs";
 
 const docs = [{ file: "plan.md", text: "# A\nbody\n# B\nmore\n", role: "plan" }];
@@ -38,21 +37,6 @@ test("prompts carry numbered lines, repos, previous items and errors", () => {
   assert.match(p, /"api"/);
   assert.match(p, /earlier version/);
   assert.match(retryPrompt("P", { items: [] }, ["bad"]), /1 error:\n- bad/);
-});
-
-test("worker prompt: the source lines, notes, paths; no plan line for a combined doc", () => {
-  const out = buildPrompt(item({ notes: "run after t3", source: { file: "plan.md", startLine: 3, endLine: 4 } }), { specPath: "/s.md", planPath: "/s.md", docs: { "plan.md": docs[0].text } });
-  assert.match(out, /# B\nmore/);
-  assert.doesNotMatch(out, /# A/);
-  assert.match(out, /Notes: run after t3/);
-  assert.doesNotMatch(out, /Plan:/);
-});
-
-test("skipPlan: spec in review goes to build; as plan, the spec is the plan", () => {
-  const s = { phase: "spec", status: "review", pending: [], paths: { spec: "S.md" }, round: 1 };
-  assert.equal(skipPlan(s, { asPlan: true }).paths.plan, "S.md");
-  assert.equal(skipPlan(s, { asPlan: false }).paths.plan, undefined);
-  assert.throws(() => skipPlan({ ...s, status: "drafting" }, { asPlan: false }), /Nothing to skip/);
 });
 
 test("errors name the item by id and title, so the person can find it", () => {
