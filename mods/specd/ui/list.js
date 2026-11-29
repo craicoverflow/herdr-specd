@@ -2,12 +2,11 @@
 import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { settings } from "herdr";
-import { gear } from "./settings.js";
 import { listFolds } from "../core/width.js";
 
 const cell = (t, w, s, color) => div().w(w).flex_none().text_size(13).text_color(color ?? t.foreground).child(String(s));
 
-export function list({ t, specs, errors, onOpen, onNew, layout = "wide", onViewSize, onSettings }) {
+export function list({ t, specs, errors, onOpen, onNew, layout = "wide", onViewSize }) {
   const folds = listFolds(layout);
   const head = h_flex().gap(12).px(12).py(6)
     .child(cell(t, 90, "ID", t.dim))
@@ -37,8 +36,7 @@ export function list({ t, specs, errors, onOpen, onNew, layout = "wide", onViewS
     .child(h_flex().items_center().flex_wrap().gap(8).pb(8)
       .child(div().flex_1().min_w(0).text_lg().child("Specs"))
       .child(div().id("new-spec").px(10).py(4).rounded(6).border_1().border_color(t.input).text_size(13).cursor_pointer()
-        .on_click((_e, cx) => onNew(cx)).child("New spec…"))
-      .child(gear(t, onSettings)))
+        .on_click((_e, cx) => onNew(cx)).child("New spec…")))
     .child(specs.length ? (folds ? div() : head) : div().text_size(13).text_color(t.muted).child("No specs in this folder yet."))
     .children(rows)
     .children(errors.map((e) => div().px(12).text_size(12).text_color(t.blocked).whitespace_normal().child(`${e.id}: ${e.message}`)));
