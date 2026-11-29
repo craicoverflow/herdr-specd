@@ -1,9 +1,27 @@
 // The dispatch list: one model decomposition of the spec's documents, whatever their format, kept in
 // .specd/specs/<ID>/manifest.json with the hashes of the files it came from (docs/uat/2026-11-27-format-rigidity.md).
 // Pure: no herdr, gpui or fs imports. The call itself is passed in by io/manifest.js.
-import { findCycle } from "./tasks.js";
 
 export const MANIFEST_VERSION = 1;
+
+export function findCycle(items) {
+  const byId = new Map(items.map((i) => [i.id, i]));
+  const state = new Map(); // id -> 1 visiting, 2 done
+  const stack = [];
+  const visit = (id) => {
+    state.set(id, 1); stack.push(id);
+    for (const d of byId.get(id).deps) {
+      if (!byId.has(d)) continue;
+      if (state.get(d) === 1) return [...stack.slice(stack.indexOf(d)), d];
+      if (!state.has(d)) { const c = visit(d); if (c) return c; }
+    }
+    stack.pop(); state.set(id, 2);
+    return null;
+  };
+  for (const i of items) if (!state.has(i.id)) { const c = visit(i.id); if (c) return c; }
+  return null;
+}
+
 const ID_RE = /^[a-z][a-z0-9-]*$/;
 
 export const DECOMPOSE_SCHEMA = {

@@ -1,4 +1,4 @@
-// specd: review specs and plans, then dispatch their tasks.
+// specd: review specs and plans, then follow their tasks.
 // Never start async work from render(): work starts in init, timers or commands.
 import { View, div } from "gpui-kit";
 import { ScrollHandle, InputState } from "gpui-base";
@@ -11,12 +11,10 @@ import { modelsFor, folderConfig, folderConfigText, saveFolderInstructions, owne
 import { reviewText } from "./core/review.js";
 import { firstMessage } from "./core/submit.js";
 import { claimOwner, needsOwnerPick } from "./core/owner.js";
-import { submitReview, setOwner, approve as approveState, shownDocPath, skipPlan } from "./core/state.js";
+import { submitReview, setOwner, shownDocPath } from "./core/state.js";
 import { FLOW } from "./core/flow.js";
 import { newView } from "./ui/new.js";
 import { planNewSpec, autoReview, planApproval, planDispatchApproval, approveBlock } from "./core/newspec.js";
-import { sameList } from "./core/manifest.js";
-import { loadPlanned, claudeLlm } from "./io/manifest.js";
 import { lineStarts } from "./core/anchors.js";
 import { addComment, editComment, removeComment, pieceIndexAt, selectionAnchor } from "./core/comments.js";
 import { list } from "./ui/list.js";
@@ -25,11 +23,9 @@ import { layoutFor } from "./core/width.js";
 import { Diagrams, isDark } from "./io/mermaid.js";
 import { zoomView } from "./ui/diagram.js";
 import { settingsView } from "./ui/settings.js";
-import { dispatchView } from "./ui/dispatch.js";
 import { resolveInstructions, folderInstructions, parseUserInstructions, appliesNote } from "./core/agents.js";
 import { userInstructions, saveUserInstructions, INSTRUCTIONS_KEY } from "./io/settings.js";
-import { dispatchRows, previewArgvs, runDispatch, dispatchSummary } from "./core/dispatch.js";
-import { addTask, startTask, writePromptFile, parentMode, listTasks, workerModel, loadTaskLines } from "./io/herdr-task.js";
+import { listTasks, loadTaskLines } from "./io/herdr-task.js";
 import { buildView } from "./ui/build.js";
 import { buildGroups, repoFolders, shouldPoll, POLL_MS as BUILD_POLL_MS } from "./core/build.js";
 
@@ -54,10 +50,6 @@ export default class Specd extends View {
     this.editing = null; // index of the pending comment being edited
     this.noteError = null;
     this.ownerPick = null; // the open owner picker: { choices, resume, phase, title }
-    this.dispatching = null; // S7: the dispatch view's data
-    this.llm = claudeLlm; // the model call that makes a dispatch list (a seam for headless tests)
-    this.noteInput = InputState.new({ placeholder: "e.g. one task per phase; keep the migration on its own" });
-    this.noteInput.on("submit", (_e, cx) => this.askAgain(cx));
     // A natural-size diagram window is this same mod opened with a `diagram` prop: it shows the picture only.
     this.zoom = props()?.diagram ?? null;
     if (this.zoom) return;
@@ -527,7 +519,6 @@ export default class Specd extends View {
       } catch (e) {
         failed = `Couldn't set the owner: ${e.message ?? e}`;
         this.noteError = failed;
-        if (this.dispatching) this.dispatching.error = failed;
       } finally {
         this.saving = false;
       }
@@ -659,164 +650,6 @@ export default class Specd extends View {
     cx.notify();
   }
 
-  // ---- dispatch (S7): handlers only; nothing is created until the person presses Confirm ---------
-
-  refreshPreviews() {
-    const d = this.dispatching;
-    if (!d?.rows) return;
-    const created = this.spec?.state.dispatch?.created ?? {};
-    d.previews = previewArgvs(d.rows, created, { review: d.review, parentMode: d.parentMode });
-  }
-
-  // A spec in review skips the plan phase: "spec" (its own text is the plan) or "single" (one task).
-  // Nothing changes until Confirm; the refusal reasons are Approve's.
-  skip(mode, cx) {
-    const { state } = this.spec;
-    const block = approveBlock(state);
-    if (block || state.phase !== "spec") {
-      this.noteError = block ?? "Only a spec in review can skip planning.";
-      cx.notify();
-      return;
-    }
-    this.openDispatch(cx, { mode });
-  }
-
-  // The state a mode's list is made for: the plan's, or the spec's own paths when planning is skipped.
-  dispatchTarget(state, mode) {
-    return mode === "plan" ? state : skipPlan(state, { asPlan: mode === "spec" });
-  }
-
-  // The worker instructions that apply now: the folder's override, else the user's default.
-  workerInstructions(config) {
-    return resolveInstructions({ user: userInstructions("worker"), folder: folderInstructions(config, "worker") });
-  }
-
-  async listRows(target, r) {
-    const config = await folderConfig(this.folder);
-    const instructions = this.workerInstructions(config);
-    return { instructions, rows: dispatchRows({ tasks: { items: r.items }, state: target, config, folder: this.folder, planText: r.planText ?? "", docs: r.docs, workerModel: await workerModel(), instructions: instructions.text }) };
-  }
-
-  // Preview: the list from manifest.json, worked out again (one model call) when there is none yet,
-  // a document changed since, or the person asked again (`note`, or `force` for Try again).
-  openDispatch(cx, { mode = this.dispatching?.mode ?? "plan", note, force = false } = {}) {
-    const state = this.spec.state;
-    let target;
-    try {
-      target = this.dispatchTarget(state, mode);
-    } catch (e) {
-      this.noteError = String(e.message);
-      cx.notify();
-      return;
-    }
-    const review = this.dispatching?.review ?? Boolean(state.dispatch?.review);
-    this.dispatching = { loading: true, mode };
-    this.noteError = null;
-    cx.notify();
-    cx.spawn(async (cx) => {
-      try {
-        const r = await loadPlanned(this.folder, target, { llm: this.llm, note, force });
-        if (r.errors) {
-          this.dispatching = { mode, errors: r.errors };
-        } else {
-          const { rows, instructions } = await this.listRows(target, r);
-          this.dispatching = {
-            mode, target, rows, instructions, planned: r, errors: [], changed: r.changed, review,
-            parentMode: await parentMode(this.folder, state), summary: dispatchSummary(rows, state.dispatch ?? {}),
-          };
-          this.refreshPreviews();
-        }
-      } catch (e) {
-        this.dispatching = { mode, errors: [`Couldn't make the task list: ${e.message ?? e}`] };
-      }
-      cx.notify();
-    });
-  }
-
-  askAgain(cx) {
-    const d = this.dispatching;
-    if (!d?.rows || d.running || d.mode === "single") return;
-    const note = this.noteInput.value().trim();
-    this.noteInput.set_value("");
-    this.openDispatch(cx, { mode: d.mode, note });
-  }
-
-  // What is dispatched is the list on screen: when a document changed since it was made, the list is
-  // worked out again and, if it differs, shown instead of dispatched. True when it is still good.
-  async stillCurrent(d) {
-    const now = this.workerInstructions(await folderConfig(this.folder));
-    const instructionsChanged = now.text !== d.instructions?.text || now.from !== d.instructions?.from;
-    let r = d.planned;
-    let derived = false;
-    d.checking = true;
-    const fresh = await loadPlanned(this.folder, d.target, { llm: this.llm });
-    d.checking = false;
-    if (fresh.errors) throw new Error(`Couldn't check the plan again: ${fresh.errors.join(" ")}`);
-    if (fresh.derived) { r = fresh; derived = true; }
-    if (!derived && !instructionsChanged) return true;
-    const before = d.rows.map((row) => row.item);
-    const { rows, instructions } = await this.listRows(d.target, r);
-    d.rows = rows; // same work: the prompts carry the new text
-    d.instructions = instructions;
-    d.planned = r;
-    if (!instructionsChanged && sameList(before, r.items)) return true;
-    d.changed = instructionsChanged ? "Instructions changed. Check the list, then confirm again."
-      : `${r.changed ?? "The documents changed, so the list was worked out again"}. Check it, then confirm again.`;
-    d.summary = dispatchSummary(rows, this.spec.state.dispatch ?? {});
-    return false;
-  }
-
-  confirmDispatch(cx) {
-    const d = this.dispatching;
-    if (!d?.rows || d.running || this.saving) return;
-    d.running = true;
-    d.error = null;
-    this.saving = true; // the poll must not reload state.json under a half-finished dispatch
-    cx.notify();
-    cx.spawn(async (cx) => {
-      try {
-        if (await this.stillCurrent(d)) await this.dispatchNow(d, cx);
-      } catch (e) {
-        d.error = `Couldn't dispatch: ${e.message ?? e}`;
-      } finally {
-        d.running = false;
-        d.checking = false;
-        this.saving = false;
-      }
-      this.refreshPreviews();
-      cx.notify();
-    });
-  }
-
-  async dispatchNow(d, cx) {
-    d.parentMode = await parentMode(this.folder, this.spec.state); // the mode at Confirm
-    let state = this.spec.state;
-    const keep = async (next) => {
-      state = next;
-      await saveState(this.folder, state);
-      this.spec = { ...this.spec, state };
-    };
-    const r = await runDispatch({
-      rows: d.rows, dispatch: state.dispatch ?? {}, review: d.review, parentMode: d.parentMode,
-      add: addTask, start: startTask, writePrompt: writePromptFile,
-      save: async (dispatch) => { await keep({ ...state, dispatch }); d.summary = dispatchSummary(d.rows, dispatch); this.refreshPreviews(); cx.notify(); },
-    });
-    d.summary = dispatchSummary(d.rows, r);
-    d.error = r.error;
-    if (!r.error) {
-      // plan -> build; a skipped plan phase goes from spec review straight to build
-      await keep(d.mode === "plan" ? approveState(state) : skipPlan(state, { asPlan: d.mode === "spec" }));
-      d.finished = true;
-    }
-  }
-
-  toggleDispatchReview(cx) {
-    if (!this.dispatching?.rows || this.dispatching.running) return;
-    this.dispatching.review = !this.dispatching.review;
-    this.refreshPreviews();
-    cx.notify();
-  }
-
   // ---- new spec (S1): handlers only ------------------------------------------------------------
 
   async fillModels() {
@@ -898,7 +731,6 @@ export default class Specd extends View {
     this.editing = null;
     this.noteError = null;
     this.ownerPick = null;
-    this.dispatching = null;
     await this.reload();
   }
 
@@ -919,9 +751,6 @@ export default class Specd extends View {
       this.scroll.scroll_to_item(this.at);
     } else if (c === "back") await this.back();
     else if (c === "approve") this.approve(cx);
-    else if (c === "confirm") this.confirmDispatch(cx);
-    else if (c === "one-task") this.skip("single", cx);
-    else if (c === "spec-as-plan") this.skip("spec", cx);
     else if (c === "new") {
       this.creating = { folder: this.folder };
       await this.fillModels();
@@ -953,13 +782,6 @@ export default class Specd extends View {
       return div().size_full().bg(t.background).text_color(t.foreground).child(
         list({ t, specs: this.specs, errors: this.errors, onSettings: (cx) => this.openSettings(cx), onNew: (cx) => this.startNewForm(cx), onOpen: (id, cx) => cx.spawn(async (cx) => { await this.open(id); cx.notify(); }), ...this.fit() }));
     }
-    if (this.dispatching && this.spec) {
-      return div().size_full().bg(t.background).text_color(t.foreground).child(
-        dispatchView({ t, d: this.dispatching, created: this.spec.state.dispatch?.created, noteInput: this.noteInput,
-          onConfirm: (cx) => this.confirmDispatch(cx), onToggle: (cx) => this.toggleDispatchReview(cx),
-          onRetry: (cx) => this.openDispatch(cx, { force: true }),
-          onAskAgain: (cx) => this.askAgain(cx), onClose: (cx) => { this.dispatching = null; cx.notify(); }, ...this.fit() }));
-    }
     if (!this.spec) {
       return div().size_full().p(16).bg(t.background).text_color(t.muted).child(this.error ?? "Loading…");
     }
@@ -975,7 +797,6 @@ export default class Specd extends View {
           onSelect: (i, s, cx) => this.onSelect(i, s, cx), onEdit: (i, cx) => this.edit(i, cx),
           onRemove: (i, cx) => this.remove(i, cx), submitting: this.submitting, onSubmit: (cx) => this.submit(cx),
           owner: this.spec.state.phase === "spec" || this.spec.state.phase === "plan" ? this.ownerProps() : null, approveBlock: approveBlock(this.spec.state), approving: this.approving, approveLabel: this.spec.state.phase === "plan" ? "Approve plan" : "Approve spec", onApprove: this.spec.state.phase === "spec" || this.spec.state.phase === "plan" ? (cx) => this.approve(cx) : null,
-          onSkip: this.spec.state.phase === "spec" ? (mode, cx) => this.skip(mode, cx) : null,
           onJump: (i, cx) => this.jump(i, cx) },
         layout: layoutFor(this.viewW), onViewSize: (w, cx) => { if (Math.abs(w - this.viewW) > 2) { this.viewW = w; cx.notify(); } },
         diagrams: { store: this.diagrams, availW: this.docW - (layoutFor(this.viewW) === "narrow" ? 24 : 48), onOpen: (p, cx) => this.openZoom(p, cx),

@@ -9,9 +9,9 @@ const home = setup();
 after(() => fs.rmSync(home, { recursive: true, force: true }));
 const M = await import("../mods/specd/io/manifest.js");
 const F = await import("../mods/specd/io/files.js");
-const { skipPlan } = await import("../mods/specd/core/state.js");
+const { skipPlan } = await import("./support/skip-plan.mjs");
 const { planApproval } = await import("../mods/specd/core/newspec.js");
-const { dispatchRows } = await import("../mods/specd/core/dispatch.js");
+const { resolveRepo } = await import("../mods/specd/core/build.js");
 
 const stateOf = async (dir, id) => (await F.loadSpec(dir, id)).state;
 async function native(name) {
@@ -63,8 +63,7 @@ test("every item is dispatched whatever the plan marks; the repos offered are th
   const r = await M.loadPlanned(dir, state, { llm });
   assert.match(llm.last(), /Git repositories in the folder: "api", "web"/);
   assert.deepEqual(r.items.map((i) => [i.id, i.deps]), [["t1", []], ["t2", ["t1"]], ["t3", ["t2"]]]);
-  const rows = dispatchRows({ tasks: { items: r.items }, state, config: null, folder: dir, docs: r.docs });
-  assert.deepEqual(rows.map((x) => x.folder), [`${dir}/api`, `${dir}/api`, `${dir}/web`]);
+  assert.deepEqual(r.items.map((x) => resolveRepo(dir, x.repo)), [`${dir}/api`, `${dir}/api`, `${dir}/web`]);
 });
 
 test("an item in a repo that isn't there is sent back once, then shown as an error naming it", async () => {

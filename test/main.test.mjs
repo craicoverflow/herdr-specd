@@ -29,137 +29,8 @@ async function open(dir, id, llm) {
 async function step(v, fn) { fn(); v.render(cx); await settle(); v.render(cx); }
 const noModel = fakeLlm(() => assert.fail("no model call expected"));
 
-test("a ticket dispatched as one task: no model, nothing changes until Confirm, then build", async () => {
-  const dir = folder("one", { files: TICKET });
-  const v = await open(dir, TICKET_ID, noModel);
-  await step(v, () => v.skip("single", cx));
-  assert.deepEqual([v.dispatching.mode, v.dispatching.rows.length, v.spec.state.phase], ["single", 1, "spec"]);
-  await step(v, () => v.confirmDispatch(cx));
-  assert.ok(v.dispatching.finished, v.dispatching.error);
-  assert.deepEqual([v.spec.state.phase, v.spec.state.paths], ["build", { spec: `specs/${TICKET_ID}-spec.md` }]);
-  assert.deepEqual(tasks().map((t) => t.title), [`${TICKET_ID} · Export the monthly report as CSV`]);
-  v.dispatching = null;
-  // The build view reads the tasks file, not the dispatch record.
-  fs.mkdirSync(`${dir}/plans`, { recursive: true });
-  fs.writeFileSync(`${dir}/plans/${TICKET_ID}-tasks.md`, `- [ ] [[${TICKET_ID}-plan#Task 1]] · repo .\n`);
-  await v.pollBuild();
-  v.render(cx);
-  assert.deepEqual([v.build.done, v.build.total], [0, 1]);
-  assert.equal(v.build.groups[0].items[0].state, "not created");
-});
-
-// Approve plan no longer opens Dispatch (the plan agent creates the tasks); Dispatch itself stays
-// until it is removed, so it is opened directly here.
-test("a native plan: preview, ask again, an edit makes Confirm refuse once, then dispatch", async () => {
-  const dir = folder("plan", { files: NATIVE });
-  let answer = [item("t1", "Streak list"), item("t2", "Done stamps the date"), item("t3", "Warn on a second done", ["t2"])];
-  const llm = fakeLlm(() => ({ ok: true, json: { items: answer } }));
-  const v = await open(dir, "streaks", llm);
-  assert.equal(v.spec.state.phase, "plan");
-
-  await step(v, () => v.openDispatch(cx, { mode: "plan" }));
-  assert.deepEqual(v.dispatching.rows.map((r) => [r.item.id, r.deps]), [["t1", []], ["t2", []], ["t3", ["t2"]]]);
-
-  answer = [item("t1", "Streak list and warnings")];
-  v.noteInput.set_value("one task for the CLI");
-  await step(v, () => v.noteInput.fire("submit", cx));
-  assert.match(llm.last(), /one task for the CLI/);
-  assert.equal(v.noteInput.value(), "");
-  assert.match(v.dispatching.changed, /^Asked again: 3 → 1 tasks/);
-
-  fs.appendFileSync(`${dir}/plans/streaks-tasks.md`, "- [ ] Task 4: README section\n");
-  answer = [item("t1", "Streak list and warnings"), item("t4", "README section", ["t1"])];
-  await step(v, () => v.confirmDispatch(cx));
-  assert.equal(tasks().length, 0, "nothing created while the list on screen is out of date");
-  assert.equal(v.dispatching.changed, "plans/streaks-tasks.md changed since this list was made: 1 → 2 tasks · new: README section. Check it, then confirm again.");
-  assert.match(llm.last(), /one task for the CLI/, "the note is kept on a re-derive");
-
-  const calls = llm.calls;
-  await step(v, () => v.confirmDispatch(cx));
-  assert.equal(llm.calls, calls, "the second Confirm reads the manifest");
-  assert.ok(v.dispatching.finished, v.dispatching.error);
-  assert.equal(v.spec.state.phase, "build");
-  const made = tasks();
-  assert.deepEqual(made.map((t) => [t.title, t.after]), [["streaks · Streak list and warnings", []], ["streaks · README section", [made[0].ref]]]);
-  assert.match(fs.readFileSync(made[0].promptFile, "utf8"), /Build only this task: "Streak list and warnings" \(plans\/streaks-plan.md, lines 1-3/);
-});
-
-// ---- Approve plan: the spec moves to build and the plan agent is told to create the tasks -------
-
-const PLAN_APPROVED = "The plan is approved. Create and start the Herdr tasks now, following the specd-plan skill's step for creating Herdr tasks. Re-read model, effort and repo for every task from the tasks file.";
-const savedState = (dir, id) => JSON.parse(fs.readFileSync(`${dir}/.specd/specs/${id}/state.json`, "utf8"));
-const sends = () => journal.filter((e) => e.type === "hc" && e.args[0] === "send").map((e) => e.args.slice(1));
-const newTabs = () => journal.filter((e) => e.type === "run" && e.command === "tab.new").map((e) => e.args);
-
-test("Approve plan with a live plan agent: build, and that agent is told to create the tasks", async () => {
-  const dir = folder("approve-live", { files: NATIVE });
-  const v = await open(dir, "streaks", noModel);
-  assert.deepEqual([v.spec.state.phase, v.spec.state.status], ["plan", "review"]);
-  herdrRun("tab.new", { name: "streaks plan" });
-  const terminal = panes().at(-1).terminal;
-  v.spec.state = { ...v.spec.state, owners: { ...v.spec.state.owners, plan: { terminal } } };
-  journal.length = 0;
-
-  await step(v, () => v.approve(cx));
-  assert.equal(v.noteError, null);
-  assert.equal(v.dispatching, null, "Approve plan doesn't open Dispatch");
-  assert.deepEqual([v.spec.state.phase, v.spec.state.status], ["build", "approved"]);
-  assert.equal(savedState(dir, "streaks").phase, "build");
-  assert.deepEqual(sends(), [[terminal, PLAN_APPROVED]]);
-  assert.deepEqual(newTabs(), [], "no new agent while the owner is alive");
-  assert.equal(tasks().length, 0, "the mod creates no tasks");
-});
-
-test("Approve plan with the plan agent gone: build, and a new plan agent starts with the same message", async () => {
-  const dir = folder("approve-gone", { files: NATIVE });
-  const v = await open(dir, "streaks", noModel);
-  v.spec.state = { ...v.spec.state, owners: { ...v.spec.state.owners, plan: { terminal: "term-gone" } } };
-  journal.length = 0;
-
-  await step(v, () => v.approve(cx));
-  if (v.ownerPick) await step(v, () => v.startNewOwner(cx)); // other live tabs: the person picks "Start a new agent"
-  assert.equal(v.noteError, null);
-  assert.equal(v.dispatching, null, "Approve plan doesn't open Dispatch");
-  assert.deepEqual([v.spec.state.phase, v.spec.state.status], ["build", "approved"]);
-  assert.deepEqual(sends(), [], "nothing is sent to the dead terminal");
-  const started = newTabs();
-  assert.equal(started.length, 1);
-  assert.deepEqual([started[0].name, started[0].task], ["streaks plan", PLAN_APPROVED]);
-  const saved = savedState(dir, "streaks");
-  assert.equal(saved.phase, "build");
-  assert.equal(saved.owners.plan.terminal, panes().at(-1).terminal, "the new agent is the plan's owner");
-  assert.equal(tasks().length, 0, "the mod creates no tasks");
-});
-
-test("the spec as its own plan: a model failure shows, Try again works, Confirm moves it to build", async () => {
-  const dir = folder("asplan", { files: { "specs/sso-spec.md": "# SSO with Okta\n\n## Steps\n\n1. Add the OIDC client\n2. Map groups to roles\n" } });
-  let fail = true;
-  const llm = fakeLlm((prompt) => (fail
-    ? { ok: false, error: "You've hit your limit" }
-    : (assert.match(prompt, /=== specs\/sso-spec.md \(spec\+plan\) ===/),
-      { ok: true, json: { items: [item("s1", "Add the OIDC client", [], { source: { file: "specs/sso-spec.md", startLine: 5, endLine: 5 } })] } })));
-  const v = await open(dir, "sso", llm);
-  await step(v, () => v.skip("spec", cx));
-  assert.deepEqual(v.dispatching.errors, ["Couldn't work out the tasks: You've hit your limit"]);
-  fail = false;
-  await step(v, () => v.openDispatch(cx, { force: true }));
-  assert.deepEqual([v.dispatching.mode, v.dispatching.rows.length], ["spec", 1]);
-  await step(v, () => v.confirmDispatch(cx));
-  assert.deepEqual([v.spec.state.phase, v.spec.state.paths.plan], ["build", "specs/sso-spec.md"]);
-});
-
-test("pending comments block skipping planning, with Approve's reason", async () => {
-  const dir = folder("pending", { files: TICKET });
-  const v = await open(dir, TICKET_ID, noModel);
-  v.spec.state = { ...v.spec.state, pending: [{ lines: [1, 1], quote: "# PROJ-123", body: "Which date format?", start: 0, end: 10 }] };
-  await step(v, () => v.skip("single", cx));
-  assert.equal(v.dispatching, null);
-  assert.match(v.noteError, /pending comment/);
-});
-
 test("only the fake herdr-task ever ran", () => {
   const ran = journal.filter((e) => e.type === "exec").map((e) => e.argv[0]);
-  assert.ok(ran.length > 0);
   for (const cmd of ran) assert.ok(cmd === "/bin/sh" || cmd.endsWith("test/support/herdr-task"), cmd);
 });
 
@@ -392,16 +263,7 @@ test("every view renders at 280, 510 and 900px without throwing", async () => {
   const widths = [280, 510, 900];
   const at = (name, w) => assert.doesNotThrow(() => v.render(cx), `${name} at ${w}`);
 
-  // The dispatch preview (after Skip planning), then the build view once it is dispatched.
-  await step(v, () => v.skip("single", cx));
-  for (const w of widths) { v.viewW = w; at("dispatch preview", w); }
-  await step(v, () => v.confirmDispatch(cx));
-  for (const w of widths) { v.viewW = w; at("dispatch finished", w); }
-  v.dispatching = null;
-  await v.pollBuild();
-  for (const w of widths) { v.viewW = w; at("build", w); }
-
-  // The list, then the new spec form.
+  // The review, then the list, then the new spec form.
   await v.back();
   for (const w of widths) { v.viewW = w; at("list", w); }
   await step(v, () => v.startNewForm(cx));
@@ -411,42 +273,6 @@ test("every view renders at 280, 510 and 900px without throwing", async () => {
   v.creating = null;
   await step(v, () => v.openSettings(cx));
   for (const w of widths) { v.viewW = w; at("settings page", w); }
-});
-
-test("worker instructions: the folder's override leads each prompt file; changing them before Confirm refuses once", async () => {
-  const dir = folder("instr", { files: TICKET });
-  const v = await open(dir, TICKET_ID, noModel);
-  await settle(); await v.reload();
-  await step(v, () => v.skip("single", cx));
-  assert.deepEqual([v.dispatching.instructions.from, v.dispatching.rows[0].promptText.startsWith("Be brief")], ["none", false]);
-  fs.mkdirSync(`${dir}/.specd`, { recursive: true });
-  fs.writeFileSync(`${dir}/.specd/config.json`, JSON.stringify({ instructions: { worker: "Be brief." } }));
-  await step(v, () => v.confirmDispatch(cx));
-  assert.equal(tasks().length, 0, "refused once");
-  assert.equal(v.dispatching.changed, "Instructions changed. Check the list, then confirm again.");
-  assert.deepEqual([v.dispatching.instructions.from, v.dispatching.rows[0].promptText.startsWith("Be brief.\n\n---\n\n")], ["folder", true]);
-  await step(v, () => v.confirmDispatch(cx));
-  assert.ok(v.dispatching.finished, v.dispatching.error);
-  assert.ok(fs.readFileSync(tasks()[0].promptFile, "utf8").startsWith("Be brief.\n\n---\n\n"));
-});
-
-test("worker instructions: the user default applies, a folder \"\" turns it off", async () => {
-  globalThis.localStorage = { getItem: () => JSON.stringify({ worker: "My default." }), setItem() {} };
-  try {
-    const dir = folder("instr2", { files: TICKET });
-    const v = await open(dir, TICKET_ID, noModel);
-    await settle(); await v.reload();
-    await step(v, () => v.skip("single", cx));
-    assert.deepEqual([v.dispatching.instructions.from, v.dispatching.rows[0].promptText.startsWith("My default.")], ["user", true]);
-    v.render(cx);
-    fs.mkdirSync(`${dir}/.specd`, { recursive: true });
-    fs.writeFileSync(`${dir}/.specd/config.json`, JSON.stringify({ instructions: { worker: "" } }));
-    await step(v, () => v.confirmDispatch(cx));
-    assert.equal(v.dispatching.instructions.from, "none");
-    assert.ok(!v.dispatching.rows[0].promptText.startsWith("My default."));
-  } finally {
-    delete globalThis.localStorage;
-  }
 });
 
 test("settings page: opens from the list and from a review, Save keeps the diagram settings, Back returns to where it came from", async () => {
@@ -476,7 +302,7 @@ test("settings page: opens from the list and from a review, Save keeps the diagr
   assert.equal(v.settingsPage, false);
 });
 
-test("agents settings: user default and folder override save, merge, reset and reach the dispatch preview", async () => {
+test("agents settings: user default and folder override save, merge, reset", async () => {
   const store = {};
   globalThis.localStorage = { getItem: (k) => store[k] ?? null, setItem: (k, x) => { store[k] = x; } };
   try {
@@ -499,8 +325,6 @@ test("agents settings: user default and folder override save, merge, reset and r
     assert.deepEqual(JSON.parse(fs.readFileSync(cfgPath, "utf8")), { models: { worker: "opus" }, instructions: { worker: "Folder rules." } });
     assert.equal(v.agentStatus.worker.error, null);
     assert.equal(v.agentApplies("worker"), "Worker instructions: from this folder (13 chars)");
-    await step(v, () => v.skip("single", cx));
-    assert.deepEqual([v.dispatching.instructions.from, v.dispatching.rows[0].promptText.startsWith("Folder rules.")], ["folder", true]);
     // "none for this folder" writes "", which beats the default
     await step(v, () => { pending.push(v.noneForFolder("worker", cx)); });
     assert.equal(JSON.parse(fs.readFileSync(cfgPath, "utf8")).instructions.worker, "");
