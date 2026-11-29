@@ -1,6 +1,16 @@
+---
+type: tasks
+jira:
+title: specd layout tasks
+status: draft
+created: 2026-11-27
+spec: "[[specd-layout-spec]]"
+plan: "[[specd-layout-plan]]"
+---
+
 # Task list: specd layout
 
-Plan: [plan.md](plan.md) · Spec: [spec.md](spec.md)
+Plan: [[specd-layout-plan]] · Spec: [[specd-layout-spec]]
 
 **Conventions for every task.** Before a task counts as done: `node --test test/` passes,
 `sh scripts/syntax.sh` passes, `herdr-app check ~/.config/herdr-app/mods/specd` passes (after

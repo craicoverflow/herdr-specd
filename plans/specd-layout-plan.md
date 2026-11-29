@@ -1,8 +1,18 @@
+---
+type: plan
+jira:
+title: specd layout plan
+status: draft
+created: 2026-11-27
+spec: "[[specd-layout-spec]]"
+tasks: "[[specd-layout-tasks]]"
+---
+
 # Implementation Plan: specd layout
 
-Source spec: specs/specd-layout/spec.md
+Source spec: [[specd-layout-spec]]
 
-Tasks are in `specs/specd-layout/todo.md` (markdown checklist; no external tracker is designated for
+Tasks are in [[specd-layout-tasks]] (markdown checklist; no external tracker is designated for
 this repo). The Task List below is an ordered index of its task numbers.
 
 ## Overview

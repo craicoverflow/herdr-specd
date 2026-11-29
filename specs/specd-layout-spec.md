@@ -1,3 +1,15 @@
+---
+type: spec
+jira:
+title: specd layout
+status: draft
+created: 2026-11-27
+plan: "[[specd-layout-plan]]"
+tasks: "[[specd-layout-tasks]]"
+builds-on:
+  - "[[specd-mvp-spec]]"
+---
+
 # Spec: specd layout
 
 A Herdr layout for specd: specd lives in the right panel (in place of Shepherdr's Artifacts panel)
@@ -5,7 +17,7 @@ instead of opening as a tab; agent panes open in Terminal view, not Chat; and th
 workers start with instructions the user sets in specd's settings.
 
 - **ID:** specd-layout
-- **Builds on:** [specd-mvp](../specd-mvp/spec.md) (the mod this layout hosts)
+- **Builds on:** [[specd-mvp-spec]] (the mod this layout hosts)
 - **Status:** round 3. Decisions approved, ready to plan.
 - **Location note:** no root `SPEC.md` exists and this repo keeps specs in `specs/<ID>/`, so this
   follows the repo convention rather than the skill's default path.
