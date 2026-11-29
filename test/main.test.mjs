@@ -39,9 +39,13 @@ test("a ticket dispatched as one task: no model, nothing changes until Confirm, 
   assert.deepEqual([v.spec.state.phase, v.spec.state.paths], ["build", { spec: `specs/${TICKET_ID}-spec.md` }]);
   assert.deepEqual(tasks().map((t) => t.title), [`${TICKET_ID} · Export the monthly report as CSV`]);
   v.dispatching = null;
+  // The build view reads the tasks file, not the dispatch record.
+  fs.mkdirSync(`${dir}/plans`, { recursive: true });
+  fs.writeFileSync(`${dir}/plans/${TICKET_ID}-tasks.md`, `- [ ] [[${TICKET_ID}-plan#Task 1]] · repo .\n`);
   await v.pollBuild();
   v.render(cx);
   assert.deepEqual([v.build.done, v.build.total], [0, 1]);
+  assert.equal(v.build.groups[0].items[0].state, "not created");
 });
 
 test("a native plan: preview, ask again, an edit makes Confirm refuse once, then dispatch", async () => {

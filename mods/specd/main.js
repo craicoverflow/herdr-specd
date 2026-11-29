@@ -16,7 +16,7 @@ import { FLOW } from "./core/flow.js";
 import { newView } from "./ui/new.js";
 import { planNewSpec, autoReview, planApproval, approveBlock } from "./core/newspec.js";
 import { sameList } from "./core/manifest.js";
-import { loadPlanned, loadBuildItems, claudeLlm } from "./io/manifest.js";
+import { loadPlanned, claudeLlm } from "./io/manifest.js";
 import { lineStarts } from "./core/anchors.js";
 import { addComment, editComment, removeComment, pieceIndexAt, selectionAnchor } from "./core/comments.js";
 import { list } from "./ui/list.js";
@@ -29,7 +29,7 @@ import { dispatchView } from "./ui/dispatch.js";
 import { resolveInstructions, folderInstructions, parseUserInstructions, appliesNote } from "./core/agents.js";
 import { userInstructions, saveUserInstructions, INSTRUCTIONS_KEY } from "./io/settings.js";
 import { dispatchRows, previewArgvs, runDispatch, dispatchSummary } from "./core/dispatch.js";
-import { addTask, startTask, writePromptFile, parentMode, listTasks, workerModel } from "./io/herdr-task.js";
+import { addTask, startTask, writePromptFile, parentMode, listTasks, workerModel, loadTaskLines } from "./io/herdr-task.js";
 import { buildView } from "./ui/build.js";
 import { buildGroups, repoFolders, shouldPoll, POLL_MS as BUILD_POLL_MS } from "./core/build.js";
 
@@ -639,11 +639,11 @@ export default class Specd extends View {
     if (!shouldPoll({ visible: window()?.visible, phase: state?.phase, busy: this.buildBusy })) return;
     this.buildBusy = true;
     try {
-      const items = await loadBuildItems(this.folder, state);
-      const dirs = repoFolders(items, this.folder);
+      const lines = await loadTaskLines(this.folder, state.id);
+      const dirs = repoFolders(lines, this.folder);
       const lists = {};
       await Promise.all(dirs.map(async (d) => { lists[d] = await listTasks(d); }));
-      this.build = buildGroups({ items, created: state.dispatch?.created, lists, folder: this.folder });
+      this.build = buildGroups({ lines, lists, folder: this.folder });
     } finally {
       this.buildBusy = false;
     }
