@@ -73,8 +73,7 @@ test("approve spec: Plan drafting, and the handoff asking the Assistant to run s
   assert.equal(out.state.status, "drafting");
   assert.equal(out.model, undefined, "specd starts no plan agent");
   assert.equal(out.message, handoffMessage(out.state.paths));
-  assert.match(out.message, /^The spec specs\/DEMO-1-spec\.md is approved\. Run the specd-plan skill for it/);
-  assert.match(out.message, /coordinate the rest/);
+  assert.match(out.message, /^\/specd-plan\n\nPlan the spec at specs\/DEMO-1-spec\.md\./);
   assert.match(out.message, /Save the plan to plans\/DEMO-1-plan\.md and the task list to plans\/DEMO-1-tasks\.md/);
 });
 

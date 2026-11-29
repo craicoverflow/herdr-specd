@@ -2,7 +2,6 @@
 import { createSpec, documentReady, approve } from "./state.js";
 import { layoutPaths } from "./layout.js";
 import { resolveModels, fillPrompt } from "./flow.js";
-import { planInstructions } from "./instructions.js";
 import { terminalFolder } from "./coordinator.js";
 import { OTHER_SPACES } from "./owner.js";
 
@@ -40,9 +39,12 @@ export function planApproval({ state }) {
   return { state: next, message: handoffMessage(next.paths) };
 }
 
-/** What the Assistant is told on Approve spec: run specd-plan for the spec, then coordinate the rest. */
+/**
+ * What the Assistant is told on Approve spec: run the specd-plan skill for the spec, writing the plan
+ * and task list, then wait; Approve plan later tells the same Assistant to create and start the tasks.
+ */
 export function handoffMessage({ spec, plan, tasks }) {
-  return `The spec ${spec} is approved. Run the specd-plan skill for it, then coordinate the rest of the work.\n${planInstructions({ specPath: spec, planPath: plan, tasksPath: tasks })}`;
+  return fillPrompt("plan", { specPath: spec, planPath: plan, tasksPath: tasks });
 }
 
 const trimSlash = (f) => (f ?? "").replace(/\/+$/, "");
