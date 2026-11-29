@@ -53,6 +53,12 @@ export function run(command, args = {}) {
 export const shared = (k) => (k === "layout" ? state.layout ?? null : state.shared[k] ?? null);
 export function setShared(k, v) { journal.push({ type: "setShared", key: k, value: v }); state.shared[k] = v; }
 export const setLayoutName = (name) => { state.layout = name; };
+// layout(): the shown layout's tree. The `specd` layout is the real file; another name is a tree without the specd block.
+export const layout = () => {
+  if (!state.layout) return null;
+  if (state.layout === "specd") return JSON.parse(fs.readFileSync(path.join(BIN, "../../layouts/specd.json"), "utf8"));
+  return { id: "root", type: "row", children: [{ id: "panel-body", type: "stack", children: [{ id: "files", type: "block" }] }] };
+};
 export const resetShared = () => { state.shared = {}; };
 export const spaces = () => state.spaces ?? [{ id: "space-1", tabs: state.tabs }];
 export const setSpaces = (v) => { state.spaces = v; };
@@ -81,7 +87,7 @@ export const nextCommand = () => new Promise(() => {}); // no dev commands: the 
 // Refused like a watch over the limit, so a watch loop ends at once; the call is recorded.
 export async function watchFolder(dir) { journal.push({ type: "watch", dir }); throw new Error("test/support/herdr.mjs: no folder watching"); }
 export const openOverlay = () => {};
-export const closeOverlay = () => {};
+export const closeOverlay = (id) => { journal.push({ type: "closeOverlay", id }); };
 export const checking = () => false;
 export async function pickFiles() { throw new Error("test/support/herdr.mjs: pickFiles needs a person"); }
 export async function pickFolder() { throw new Error("test/support/herdr.mjs: pickFolder needs a person"); }

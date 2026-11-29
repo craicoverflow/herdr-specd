@@ -39,12 +39,14 @@ const PALETTE = JSON.parse(fs.readFileSync(new URL("../mods/specd/mod.json", imp
 const runs = (command) => journal.filter((e) => e.type === "run" && e.command === command).map((e) => e.args);
 const sharedWrites = () => journal.filter((e) => e.type === "setShared" && e.key === "specd.request").map((e) => e.value);
 
-// What the palette does: tab.new with the entry's args, which starts a copy of the mod in that tab.
+// What the palette does: `specd: Open` is mod.open (a copy of the mod as an overlay, props.overlay = its id);
+// `specd: New spec` is tab.new with the entry's args, which starts a copy of the mod in that tab.
 async function paletteTab(title) {
   const entry = PALETTE.find((p) => p.title === title);
-  H.run(entry.command, entry.args);
-  const tabId = H.focused()?.tab;
-  H.setProps(entry.args.props ?? {});
+  const overlay = entry.command === "mod.open";
+  if (!overlay) H.run(entry.command, entry.args);
+  const tabId = overlay ? null : H.focused()?.tab;
+  H.setProps(overlay ? { overlay: "ov-1" } : entry.args.props ?? {});
   const v = new Specd();
   const timers = [];
   const tcx = { ...cx, timer: { every: (_ms, fn) => timers.push(fn) } };
@@ -63,8 +65,31 @@ function reset(layoutName) {
 }
 after(() => { H.setLayoutName(null); H.setProps({}); H.resetShared(); H.setFocused(null); });
 
+test("specd: Open in the specd layout shows the panel's specd block: no tab, the overlay closes itself", async () => {
+  reset("specd");
+  const { v } = await paletteTab("specd: Open");
+  const req = sharedWrites();
+  assert.equal(req.length, 1);
+  assert.equal(req[0].cmd, "open");
+  assert.deepEqual(runs("layout.select"), [{ stack: "panel-body", child: "specd" }]);
+  assert.deepEqual(runs("layout.show"), [{ id: "panel" }]);
+  assert.deepEqual([runs("tab.new").length, runs("tab.close").length, H.spaces()[0].tabs.length], [0, 0, 0], "no tab is made");
+  assert.deepEqual(journal.filter((e) => e.type === "closeOverlay"), [{ type: "closeOverlay", id: "ov-1" }]);
+  assert.equal(v.handedOff, true);
+});
+
+test("specd: Open in a layout without the specd block opens a tab as before, and the overlay closes itself", async () => {
+  for (const layoutName of ["shepherdr", null]) {
+    reset(layoutName);
+    await paletteTab("specd: Open");
+    assert.deepEqual(runs("tab.new"), [{ mod: "specd", name: "specd", focus: true, props: { tab: true } }]);
+    assert.deepEqual([sharedWrites().length, runs("layout.select").length, runs("layout.show").length], [0, 0, 0], String(layoutName));
+    assert.deepEqual(journal.filter((e) => e.type === "closeOverlay"), [{ type: "closeOverlay", id: "ov-1" }]);
+  }
+});
+
 for (const [title, cmd] of [["specd: Open", "open"], ["specd: New spec", "new"]]) {
-  test(`${title} in the specd layout: hands the request to the panel, selects it, closes its own tab`, async () => {
+  if (cmd === "new") test(`${title} in the specd layout: hands the request to the panel, selects it, closes its own tab`, async () => {
     reset("specd");
     const { v, tabId } = await paletteTab(title);
     const req = sharedWrites();
