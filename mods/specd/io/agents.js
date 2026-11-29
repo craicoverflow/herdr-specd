@@ -8,6 +8,7 @@ import { userInstructions } from "./settings.js";
 import { resolveModels, agentArgv } from "../core/flow.js";
 import { findNewTerminal } from "../core/submit.js";
 import { agentChoices } from "../core/owner.js";
+import { assistantFor } from "../core/newspec.js";
 
 const tabs = () => spaces().flatMap((s) => s.tabs);
 
@@ -47,9 +48,21 @@ export async function saveFolderInstructions(folder, role, value, expected) {
   return next;
 }
 
+/** Is this terminal still there: live in `terminals()` (an Assistant may have no pane) or shown in a pane? */
+export const terminalAlive = (address) => Boolean(address)
+  && (terminals().some((k) => k.address === address && k.state === "live") || panes().some((p) => p.terminal === address));
+
 /** Does this owner's terminal still exist? */
-export function ownerAlive(owner) {
-  return Boolean(owner?.terminal) && panes().some((p) => p.terminal === owner.terminal);
+export const ownerAlive = (owner) => terminalAlive(owner?.terminal);
+
+/** The spec's space's Assistant (see core/newspec.js assistantFor), from Herdr's live terminals. */
+export const findAssistant = (folder) => assistantFor({ terminals: terminals(), spaces: spaces(), folder, focused: focused() });
+
+/** Show an Assistant: its space, its tab, then its terminal. */
+export function openAssistant({ terminal, space, tab }) {
+  if (space) run("space.select", { id: space });
+  if (tab) run("tab.select", { id: tab });
+  run("pane.focus", { terminal });
 }
 
 /**

@@ -7,14 +7,14 @@ import { pieces } from "./core/pieces.js";
 import { placeFor, isLauncher, openCommands, isTabCopy, commandOf, requestFor, takeRequest, tabHost, folderFor } from "./core/place.js";
 import { roundChanges } from "./core/rounds.js";
 import { loadSpecs, loadSpec, saveState, createState, usedIds, lastRound, specsDir, saveRound } from "./io/files.js";
-import { modelsFor, folderConfig, folderConfigText, saveFolderInstructions, ownerAlive, liveAgents, startAgent, sendMessage, instructCoordinators } from "./io/agents.js";
+import { modelsFor, folderConfig, folderConfigText, saveFolderInstructions, ownerAlive, liveAgents, startAgent, sendMessage, instructCoordinators, findAssistant, openAssistant as showAssistant } from "./io/agents.js";
 import { reviewText } from "./core/review.js";
 import { firstMessage } from "./core/submit.js";
 import { claimOwner, needsOwnerPick, preselected } from "./core/owner.js";
 import { submitReview, setOwner, shownDocPath } from "./core/state.js";
 import { FLOW } from "./core/flow.js";
 import { newView } from "./ui/new.js";
-import { planNewSpec, autoReview, planApproval, planDispatchApproval, approveBlock } from "./core/newspec.js";
+import { planNewSpec, autoReview, planApproval, planDispatchApproval, approveBlock, handoffMessage, waitingFor } from "./core/newspec.js";
 import { lineStarts } from "./core/anchors.js";
 import { addComment, editComment, removeComment, pieceIndexAt, selectionAnchor } from "./core/comments.js";
 import { list } from "./ui/list.js";
@@ -387,9 +387,11 @@ export default class Specd extends View {
             await saveState(this.folder, ready);
             spec.state = ready;
           }
-          if (spec.doc !== this.spec?.doc || JSON.stringify(spec.state) !== JSON.stringify(this.spec?.state)) {
+          // While the plan isn't there, the approved spec stays readable under the handoff.
+          if (spec.doc == null && spec.state.phase === "plan" && spec.state.paths?.spec) spec.specDoc = await this.readSpec(spec.state);
+          if (spec.doc !== this.spec?.doc || spec.specDoc !== this.spec?.specDoc || JSON.stringify(spec.state) !== JSON.stringify(this.spec?.state)) {
             this.spec = spec;
-            this.pieces = spec.doc == null ? [] : pieces(spec.doc);
+            this.pieces = pieces(spec.doc ?? spec.specDoc ?? "");
             this.changes = last && spec.doc != null && spec.state.status === "review" ? roundChanges(last.doc, spec.doc, last.comments) : null;
             this.error = null;
             changed = true;
@@ -405,6 +407,15 @@ export default class Specd extends View {
       return changed;
     } finally {
       this.busy = false;
+    }
+  }
+
+  async readSpec(state) {
+    const rel = state.paths.spec;
+    try {
+      return (await readTextFile(rel.startsWith("/") ? rel : `${this.folder.replace(/\/$/, "")}/${rel}`)) ?? null;
+    } catch {
+      return null;
     }
   }
 
@@ -544,6 +555,10 @@ export default class Specd extends View {
   pickOwner(choice, cx) {
     const pick = this.ownerPick;
     if (!pick || this.saving) return;
+    if (pick.resume === "handoff") {
+      this.handoff(cx, choice, pick.approve);
+      return;
+    }
     const { state } = this.spec;
     this.saving = true;
     cx.spawn(async (cx) => {
@@ -566,8 +581,16 @@ export default class Specd extends View {
   }
 
   // "Start a new agent": the action goes ahead and opens a tab as before.
+  // In the Approve spec picker it starts nothing: the spec is approved for the manual route.
   startNewOwner(cx) {
     const resume = this.ownerPick?.resume;
+    const approve = this.ownerPick?.approve;
+    if (resume === "handoff") {
+      this.ownerPick = null;
+      if (approve) this.handoff(cx, null, true);
+      else cx.notify();
+      return;
+    }
     this.ownerPick = null;
     this.resumeAfterOwner(cx, resume, true);
   }
@@ -620,9 +643,10 @@ export default class Specd extends View {
     });
   }
 
-  // ---- approve (S6): a handler; the plan agent starts only when the person presses Approve -------
-  // Approve spec asks the plan agent for a plan; Approve plan moves the spec to build and tells the
-  // plan agent to create and start the tasks itself (a new plan agent when the owner is gone).
+  // ---- approve (S6): a handler; nothing is sent until the person presses Approve ------------------
+  // Approve spec hands the spec to the space's Assistant to run specd-plan (specd starts no agent);
+  // Approve plan moves the spec to build and tells the plan's owner to create and start the tasks
+  // itself (a new plan agent when the owner is gone).
 
   approve(cx, fresh = false) {
     if (this.approving || this.saving) return;
@@ -633,9 +657,11 @@ export default class Specd extends View {
       cx.notify();
       return;
     }
-    const planned = state.phase === "plan";
-    const ask = planned ? "Which agent should create the tasks?" : "Send the plan request to which agent?";
-    if (!fresh && this.askOwner(cx, "plan", "approve", ask)) return;
+    if (state.phase === "spec") {
+      this.handoffTo(cx, true);
+      return;
+    }
+    if (!fresh && this.askOwner(cx, "plan", "approve", "Which agent should create the tasks?")) return;
     this.approving = true;
     this.saving = true; // the poll must not reload state.json under a half-finished approval
     this.noteError = null;
@@ -643,7 +669,7 @@ export default class Specd extends View {
     cx.spawn(async (cx) => {
       try {
         const config = await folderConfig(this.folder);
-        const plan = (planned ? planDispatchApproval : planApproval)({ state, config });
+        const plan = planDispatchApproval({ state, config });
         const owner = state.owners?.plan;
         let started = null;
         if (ownerAlive(owner)) await sendMessage(owner.terminal, plan.message);
@@ -662,6 +688,91 @@ export default class Specd extends View {
       }
       cx.notify();
     });
+  }
+
+  // Find the spec's space's Assistant: one is sent to at once; several, or none here but some in
+  // other spaces, open the picker (nothing is sent until one is picked); none anywhere takes the
+  // manual route (on Approve the spec is approved and nothing is sent).
+  handoffTo(cx, approve) {
+    const found = findAssistant(this.folder);
+    if (found.kind === "one") return this.handoff(cx, found.target, approve);
+    if (found.choices.length) {
+      const here = found.space || "This space";
+      this.ownerPick = { choices: found.choices, resume: "handoff", approve, phase: "plan", selected: null, confirm: false,
+        title: found.kind === "several" ? `${here} has ${found.choices.filter((c) => !c.other).length} Assistants. Hand the plan to which one?` : `${here} has no Assistant. Hand the plan to one in another space?` };
+      this.noteError = null;
+      cx.notify();
+      return;
+    }
+    if (approve) return this.handoff(cx, null, true);
+    this.noteError = "No Assistant is running in any space. Start one and press Send again, or plan it yourself.";
+    cx.notify();
+  }
+
+  // Approve (when `approve`) and send the one handoff message to `target` (null: the manual route,
+  // nothing sent). The state is saved first, so a failed send is retried with Send again.
+  handoff(cx, target, approve) {
+    if (this.approving || this.saving) return;
+    const { state } = this.spec;
+    let next;
+    let message;
+    try {
+      ({ state: next, message } = approve ? planApproval({ state }) : { state, message: handoffMessage(state.paths) });
+      if (target && target.terminal !== state.owners?.plan?.terminal) {
+        next = setOwner(next, "plan", { terminal: target.terminal, ...(target.tab ? { tab: target.tab } : {}), ...(target.space ? { space: target.space } : {}),
+          ...(target.spaceName !== undefined ? { assistant: target.spaceName } : {}), at: Date.now() });
+      }
+    } catch (e) {
+      this.noteError = String(e.message ?? e);
+      cx.notify();
+      return;
+    }
+    this.ownerPick = null;
+    this.approving = true;
+    this.saving = true; // the poll must not reload state.json under a half-finished handoff
+    this.noteError = null;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      let saved = false;
+      try {
+        if (next !== state) await saveState(this.folder, next);
+        saved = true;
+        if (approve) {
+          const specDoc = this.spec.doc;
+          this.spec = { ...this.spec, state: next, path: shownDocPath(this.folder, next), doc: null, specDoc };
+          this.pieces = pieces(specDoc ?? "");
+          this.changes = null;
+          this.sel = null;
+        } else this.spec = { ...this.spec, state: next };
+        if (target) await sendMessage(target.terminal, message);
+      } catch (e) {
+        this.noteError = saved ? `Couldn't send to the Assistant: ${e.message ?? e}. Press Send again.` : `Couldn't approve: ${e.message ?? e}`;
+      } finally {
+        this.approving = false;
+        this.saving = false;
+      }
+      cx.notify();
+    });
+  }
+
+  // "Send again": to the same Assistant while it's there, else look again.
+  sendAgain(cx) {
+    if (!this.spec || this.approving || this.saving) return;
+    const owner = this.spec.state.owners?.plan;
+    if (ownerAlive(owner)) this.handoff(cx, { terminal: owner.terminal }, false);
+    else this.handoffTo(cx, false);
+  }
+
+  openAssistant(cx) {
+    const owner = this.spec?.state.owners?.plan;
+    if (ownerAlive(owner)) showAssistant(owner);
+    cx.notify();
+  }
+
+  // What the pane shows while the plan isn't there yet, else null.
+  waiting() {
+    if (!this.spec || this.spec.doc != null) return null;
+    return waitingFor({ state: this.spec.state, alive: ownerAlive(this.spec.state.owners?.plan) });
   }
 
   // ---- build status (S9): polled from a timer, never from render() ------------------------------
@@ -840,7 +951,15 @@ export default class Specd extends View {
         diagrams: { store: this.diagrams, availW: this.docW - (layoutFor(this.viewW) === "narrow" ? 24 : 48), onOpen: (p, cx) => this.openZoom(p, cx),
           onSize: (w, cx) => { if (Math.abs(w - this.docW) > 4) { this.docW = w; cx.notify(); } },
         },
+        waiting: this.waitingProps(),
         onSettings: (cx) => this.openSettings(cx),
         onBack: (cx) => cx.spawn(async (cx) => { await this.back(); cx.notify(); }) }));
+  }
+
+  waitingProps() {
+    const w = this.waiting();
+    if (!w) return null;
+    return { ...w, busy: this.approving, error: this.noteError, owner: this.ownerPick ? this.ownerProps("plan") : null,
+      onSendAgain: (cx) => this.sendAgain(cx), onOpen: (cx) => this.openAssistant(cx) };
   }
 }
