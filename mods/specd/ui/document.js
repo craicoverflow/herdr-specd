@@ -18,6 +18,8 @@ export function alpha(color, a) {
 const MARK = { new: "NEW", changed: "CHANGED" };
 
 function piece(p, i, { t, pending, sel, onSelect, last }) {
+  // Frontmatter is the note's properties, not prose: plain muted text, nothing to comment on.
+  if (p.kind === "frontmatter") return div().w_full().min_w(0).text_size(12).text_color(t.dim).whitespace_normal().child(p.text.trim());
   let tv = TextView.markdown(`md-${i}-${p.key}`, p.text).selectable(true)
     .on_selection_change((s, cx) => onSelect(i, s, cx));
   for (const r of localRanges(p, pending)) tv = tv.highlight_range(r.start, r.end, alpha(t.working, 0.3));

@@ -3,7 +3,7 @@ import "./support/register.mjs";
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { setup, folder } from "./support/folder.mjs";
+import { setup, folder, NATIVE, TICKET, TICKET_ID } from "./support/folder.mjs";
 import { specName, jiraOf, layoutPaths, specNames, parseFrontmatter } from "../mods/specd/core/layout.js";
 
 const home = setup();
@@ -74,4 +74,26 @@ test("paths come from the name, whatever a record stored", async () => {
 test("a spec file in the old layout (specs/<ID>/ folders) is not listed", async () => {
   const dir = folder("old", { files: { "specs/OLD-9/notes.md": "# Old\n", "specs/OLD-8.md": "# Old 8\n" }, repos: [] });
   assert.deepEqual((await F.loadSpecs(dir)).summaries, []);
+});
+
+test("a record with no spec file is listed only while its spec is being written", async () => {
+  const dir = folder("ghost", { files: TICKET, repos: [] });
+  const record = (id, phase, status) => ({ state: 1, id, brief: "b", paths: {}, models: {}, phase, status, round: 1, owners: {}, pending: [], dispatch: { review: false, created: {} } });
+  fs.mkdirSync(`${dir}/.specd/specs/writing`, { recursive: true });
+  fs.writeFileSync(`${dir}/.specd/specs/writing/state.json`, JSON.stringify(record("writing", "spec", "drafting")));
+  fs.mkdirSync(`${dir}/.specd/specs/stale`, { recursive: true });
+  fs.writeFileSync(`${dir}/.specd/specs/stale/state.json`, JSON.stringify(record("stale", "plan", "review")));
+  assert.deepEqual((await F.loadSpecs(dir)).summaries.map((s) => s.id), [TICKET_ID, "writing"]);
+  assert.ok((await F.usedIds(dir)).includes("stale"), "its name stays taken");
+});
+
+test("frontmatter is its own piece, so the review pane never renders it as a heading", async () => {
+  const { pieces } = await import("../mods/specd/core/pieces.js");
+  for (const [file, text] of Object.entries(NATIVE)) {
+    const ps = pieces(text);
+    assert.equal(ps[0].kind, "frontmatter", file);
+    assert.equal(ps.map((p) => p.text).join(""), text, `${file}: the pieces tile the document`);
+    assert.ok(ps.slice(1).every((p) => p.kind === "md" && !/^---/.test(p.text)), file);
+  }
+  assert.deepEqual(pieces("# a\n\n---\nb\n").map((p) => p.kind), ["md"], "a rule inside the text is not frontmatter");
 });

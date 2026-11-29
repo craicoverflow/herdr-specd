@@ -43,14 +43,17 @@ async function stateOf(folder, name) {
   return recordFor({ id: name, paths, hasPlan: (await read(join(folder, paths.plan))) != null });
 }
 
-/** Every spec in the folder: { summaries, errors }. A broken state.json is an error row, not a crash. */
+/** Every specs/*-spec.md in the folder, and a new spec still being written: { summaries, errors }. A broken state.json is an error row, not a crash. */
 export async function loadSpecs(folder) {
   const rows = [];
   const errors = [];
+  const files = new Set(specNames(await list(`${folder}/specs`)));
   for (const name of await allNames(folder)) {
     try {
       const state = await stateOf(folder, name);
       if (!state) continue;
+      // A record with no spec file is listed only while its spec is still being written (New spec).
+      if (!files.has(name) && !(state.phase === "spec" && state.status === "drafting")) continue;
       const docPath = currentDocPath(state) ?? state.paths?.spec;
       const docText = docPath ? await read(join(folder, docPath)) : null;
       const specText = state.paths?.spec === docPath ? docText : await read(join(folder, state.paths.spec));

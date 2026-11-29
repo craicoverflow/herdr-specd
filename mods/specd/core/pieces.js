@@ -1,6 +1,8 @@
 // Pure: no herdr or gpui imports, so Node can test it. Offsets are UTF-16 code units
 // (JS string indices), which is what TextView reports.
 
+import { parseFrontmatter } from "./layout.js";
+
 const HEADING = /^ {0,3}(#{1,6})[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$/;
 const FENCE = /^ {0,3}(`{3,}|~{3,})\s*([^\s`]*)/;
 
@@ -16,7 +18,8 @@ export function hash(s) {
 
 const slug = (s) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "");
 
-// Split a markdown document into pieces that tile it exactly: a new "md" piece starts at every
+// Split a markdown document into pieces that tile it exactly: Obsidian frontmatter at the top is
+// one "frontmatter" piece (shown as plain text, not rendered as markdown), a new "md" piece starts at every
 // heading (outside code fences), and every ```mermaid fence is its own "mermaid" piece (with
 // `code`). Each piece: { kind, start, end, text, heading, key }. `heading` is the section heading
 // the piece sits under ("" before the first one). `key` is stable across edits elsewhere in the
@@ -27,6 +30,12 @@ export function pieces(doc) {
   let heading = "";
   let fence = null; // { mark, mermaid, start, codeStart }
   let pos = 0;
+  const fm = parseFrontmatter(doc);
+  if (fm.offset > 0) {
+    pos = fm.offset;
+    while (pos < doc.length && /^[ \t]*\r?\n/.test(doc.slice(pos, doc.indexOf("\n", pos) + 1 || doc.length + 1))) pos = doc.indexOf("\n", pos) + 1;
+    raw.push({ kind: "frontmatter", start: 0, end: pos, heading: "" });
+  }
 
   const closeMd = (at) => {
     if (cur && at > cur.start) raw.push({ kind: "md", start: cur.start, end: at, heading: cur.heading });
@@ -73,7 +82,7 @@ export function pieces(doc) {
 
   const seen = new Map();
   return raw.map((p) => {
-    const base = p.kind === "mermaid" ? `mermaid:${hash(p.code)}` : `md:${slug(p.heading)}`;
+    const base = p.kind === "mermaid" ? `mermaid:${hash(p.code)}` : p.kind === "frontmatter" ? "frontmatter" : `md:${slug(p.heading)}`;
     const n = seen.get(base) ?? 0;
     seen.set(base, n + 1);
     return { ...p, text: doc.slice(p.start, p.end), key: `${base}:${n}` };
