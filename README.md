@@ -19,6 +19,13 @@ sh scripts/link.sh                                     # install the mod and the
 herdr-app do layout.switch '{"name":"specd"}'          # switch to the specd layout
 ```
 
+`link.sh` also symlinks each `skills/*/` into `~/.claude/skills` and `~/.codex/skills`. To get the
+skills as a Claude Code plugin instead:
+
+```sh
+/plugin install herdr-specd --marketplace craicoverflow/herdr-specd
+```
+
 Then pick specd from the panel icons at the top right and click **New spec…** or **Adopt spec…**.
 Step by step, with what you should see: [Install guide](docs/guides/install.md).
 
