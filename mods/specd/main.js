@@ -14,7 +14,7 @@ import { claimOwner, needsOwnerPick } from "./core/owner.js";
 import { submitReview, setOwner, approve as approveState, shownDocPath, skipPlan } from "./core/state.js";
 import { FLOW } from "./core/flow.js";
 import { newView } from "./ui/new.js";
-import { planNewSpec, autoReview, planApproval, approveBlock } from "./core/newspec.js";
+import { planNewSpec, autoReview, planApproval, planDispatchApproval, approveBlock } from "./core/newspec.js";
 import { sameList } from "./core/manifest.js";
 import { loadPlanned, claudeLlm } from "./io/manifest.js";
 import { lineStarts } from "./core/anchors.js";
@@ -592,6 +592,8 @@ export default class Specd extends View {
   }
 
   // ---- approve (S6): a handler; the plan agent starts only when the person presses Approve -------
+  // Approve spec asks the plan agent for a plan; Approve plan moves the spec to build and tells the
+  // plan agent to create and start the tasks itself (a new plan agent when the owner is gone).
 
   approve(cx, fresh = false) {
     if (this.approving || this.saving) return;
@@ -602,8 +604,9 @@ export default class Specd extends View {
       cx.notify();
       return;
     }
-    if (state.phase === "plan") return this.openDispatch(cx, { mode: "plan" });
-    if (!fresh && this.askOwner(cx, "plan", "approve", "Send the plan request to which agent?")) return;
+    const planned = state.phase === "plan";
+    const ask = planned ? "Which agent should create the tasks?" : "Send the plan request to which agent?";
+    if (!fresh && this.askOwner(cx, "plan", "approve", ask)) return;
     this.approving = true;
     this.saving = true; // the poll must not reload state.json under a half-finished approval
     this.noteError = null;
@@ -611,14 +614,14 @@ export default class Specd extends View {
     cx.spawn(async (cx) => {
       try {
         const config = await folderConfig(this.folder);
-        const plan = planApproval({ state, config });
+        const plan = (planned ? planDispatchApproval : planApproval)({ state, config });
         const owner = state.owners?.plan;
         let started = null;
         if (ownerAlive(owner)) await sendMessage(owner.terminal, plan.message);
         else started = await startAgent(cx, { folder: this.folder, model: plan.model, name: `${state.id} plan`, message: plan.message });
         const next = started ? setOwner(plan.state, "plan", started) : plan.state;
         await saveState(this.folder, next);
-        this.spec = { ...this.spec, state: next, path: shownDocPath(this.folder, next), doc: null }; // the plan's path, not the spec's
+        this.spec = { ...this.spec, state: next, path: shownDocPath(this.folder, next), doc: null }; // the new phase's document
         this.pieces = [];
         this.changes = null;
         this.sel = null;

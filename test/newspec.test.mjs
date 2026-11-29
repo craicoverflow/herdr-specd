@@ -60,7 +60,7 @@ test("approve: disabled with one pending comment, enabled with none", () => {
   assert.throws(() => planApproval({ state: withOne }), /pending comment/);
 });
 
-test("approve: not in review gives a reason; a plan in review can be approved (S7 dispatches it)", () => {
+test("approve: not in review gives a reason; a plan in review can be approved (the plan agent creates its tasks)", () => {
   const drafting = planNewSpec({ id: "D-1", brief: "x", existingIds: [] }).state;
   assert.match(approveBlock(drafting), /drafting/);
   assert.equal(approveBlock({ ...inReview(), phase: "plan" }), null);
@@ -74,4 +74,32 @@ test("approve: Plan drafting, plan model, prompt is the specd-plan skill plus th
   assert.deepEqual(model, { model: "opus", effort: "high" });
   assert.match(message, /^\/specd-plan/);
   assert.match(message, /Save the plan to plans\/DEMO-1-plan\.md and the task list to plans\/DEMO-1-tasks\.md/);
+});
+
+// ---- Approve plan: the plan agent creates the tasks, not the mod --------------------------------
+
+import { planDispatchApproval, PLAN_APPROVED_MESSAGE } from "../mods/specd/core/newspec.js";
+import { planInstructions } from "../mods/specd/core/instructions.js";
+
+const planInReview = () => documentReady(planApproval({ state: inReview() }).state);
+
+test("approve plan: build, the plan model, and the message telling the plan agent to create the tasks", () => {
+  const { state, model, message } = planDispatchApproval({ state: planInReview() });
+  assert.deepEqual([state.phase, state.status], ["build", "approved"]);
+  assert.deepEqual(model, { model: "opus", effort: "high" });
+  assert.equal(message, "The plan is approved. Create and start the Herdr tasks now, following the specd-plan skill's step for creating Herdr tasks. Re-read model, effort and repo for every task from the tasks file.");
+  assert.equal(message, PLAN_APPROVED_MESSAGE);
+});
+
+test("approve plan: refused for a spec, and while comments are pending", () => {
+  assert.throws(() => planDispatchApproval({ state: inReview() }), /Only a plan in review/);
+  const withOne = { ...planInReview(), pending: [{ lines: [1, 1], quote: "q", body: "b", start: 0, end: 1 }] };
+  assert.throws(() => planDispatchApproval({ state: withOne }), /pending comment/);
+});
+
+test("the plan agent writes the plan and tasks files, then stops without creating tasks", () => {
+  const b = planInstructions({ specPath: "specs/D-1-spec.md", planPath: "plans/D-1-plan.md", tasksPath: "plans/D-1-tasks.md" });
+  assert.match(b, /^Plan the spec at specs\/D-1-spec\.md\./);
+  assert.match(b, /Then stop\. Don't create any Herdr tasks until you're told the plan is approved\./);
+  assert.match(b, /Save the plan to plans\/D-1-plan\.md and the task list to plans\/D-1-tasks\.md\.$/);
 });
