@@ -2,9 +2,9 @@
 // Never start async work from render(): work starts in init, timers or commands.
 import { View, div } from "gpui-kit";
 import { ScrollHandle, InputState } from "gpui-base";
-import { readTextFile, focused, spaces, props, panes, run, shared, setShared, theme, nextCommand, watchFolder, window, notify, openOverlay, closeOverlay, checking, pickFolder } from "herdr";
+import { readTextFile, focused, spaces, props, panes, run, shared, setShared, theme, nextCommand, watchFolder, window, notify, openOverlay, closeOverlay, layout, checking, pickFolder } from "herdr";
 import { pieces } from "./core/pieces.js";
-import { placeFor, isTabCopy, commandOf, requestFor, takeRequest, tabHost, folderFor } from "./core/place.js";
+import { placeFor, isLauncher, openCommands, isTabCopy, commandOf, requestFor, takeRequest, tabHost, folderFor } from "./core/place.js";
 import { roundChanges } from "./core/rounds.js";
 import { loadSpecs, loadSpec, saveState, createState, usedIds, lastRound, specsDir, saveRound } from "./io/files.js";
 import { modelsFor, folderConfig, folderConfigText, saveFolderInstructions, ownerAlive, liveAgents, startAgent, sendMessage, instructCoordinators } from "./io/agents.js";
@@ -53,9 +53,15 @@ export default class Specd extends View {
     // A natural-size diagram window is this same mod opened with a `diagram` prop: it shows the picture only.
     this.zoom = props()?.diagram ?? null;
     if (this.zoom) return;
-    // In the `specd` layout a copy that opened as a tab (a palette command) hands its request to
+    // `specd: Open` starts this mod as an overlay (a palette entry runs one command): that copy shows
+    // the panel, or opens a tab in a layout without one, then closes itself.
+    if (isLauncher(props())) {
+      this.launch(cx);
+      return;
+    }
+    // In a layout with the specd block a copy that opened as a tab (a palette command) hands its request to
     // the panel copy and closes its own tab; the panel copy takes it in pollRequest.
-    const place = placeFor(shared("layout"));
+    const place = placeFor(layout());
     if (place === "panel" && isTabCopy(props())) {
       this.handOff(cx);
       return;
@@ -176,6 +182,20 @@ export default class Specd extends View {
     this.startWatch(cx);
     cx.spawn(async (cx) => { if (await this.reload()) cx.notify(); });
     return true;
+  }
+
+  // `specd: Open`'s overlay copy: ask the panel copy to show its list, then run the commands that
+  // show the panel (or open a tab), then close this overlay.
+  launch(cx) {
+    this.handedOff = true;
+    const tree = layout();
+    if (placeFor(tree) === "panel") setShared("specd.request", requestFor("open", {}, Date.now()));
+    for (const [name, args] of openCommands(tree)) run(name, args);
+    const overlay = props().overlay;
+    cx.spawn(async (cx) => {
+      await cx.sleep(100);
+      closeOverlay(overlay);
+    });
   }
 
   // Tab copy in the `specd` layout: write the request, show and select the panel's specd child,
@@ -762,7 +782,7 @@ export default class Specd extends View {
 
   render(_cx) {
     const t = theme();
-    if (this.handedOff) return div().size_full().p(16).bg(t.background).text_color(t.muted ?? t.foreground).child("specd opens in the panel");
+    if (this.handedOff) return div().size_full().p(16).bg(t.background).text_color(t.muted ?? t.foreground).child("Opening specd…");
     if (this.zoom) return zoomView({ t, pic: this.zoom, onClose: () => closeOverlay(props().overlay) });
     if (!this.folder) return div().size_full().p(16).bg(t.background).text_color(t.foreground).child("No folder: focus a terminal first");
     if (this.settingsPage) {

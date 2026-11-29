@@ -1,12 +1,38 @@
 // Where specd opens, and the hand-off from a tab copy to the panel copy (pure).
-// In the `specd` layout specd lives in the right panel; elsewhere a palette command opens a tab.
+// In a layout with a `specd` block in its `panel-body` stack (the `specd` layout) specd lives in the
+// right panel; elsewhere a palette command opens a tab.
 // A hidden panel child doesn't run, so a tab copy writes a request to the shared store and the
 // panel copy takes it when it starts or on its poll.
 
 export const REQUEST_TTL_MS = 10000;
 
-/** "panel" in the `specd` layout, otherwise "tab". */
-export const placeFor = (layoutName) => (layoutName === "specd" ? "panel" : "tab");
+const findNode = (node, id) => {
+  if (node?.id === id) return node;
+  for (const child of node?.children ?? []) {
+    const found = findNode(child, id);
+    if (found) return found;
+  }
+  return null;
+};
+
+/** True when the layout tree (as `layout()` returns it) has a `specd` block in its `panel-body` stack. */
+export const hasSpecdPanel = (tree) => !!findNode(tree, "panel-body")?.children?.some((c) => c?.id === "specd");
+
+/** "panel" in a layout with the specd block, otherwise "tab". */
+export const placeFor = (tree) => (hasSpecdPanel(tree) ? "panel" : "tab");
+
+/** True for the copy `mod.open` starts as an overlay (the `specd: Open` entry): it has an `overlay` id and none of the other props. */
+export const isLauncher = (props) => !!props?.overlay && !props.diagram && !props.tab && !props.new;
+
+/**
+ * The Herdr commands `specd: Open` runs, in order. A palette entry runs one command, so it opens this mod
+ * as an overlay (`mod.open`) and that copy runs these: select the specd block and show the panel
+ * (no tab) when the layout has it, else open a tab as before.
+ */
+export const openCommands = (tree) =>
+  hasSpecdPanel(tree)
+    ? [["layout.select", { stack: "panel-body", child: "specd" }], ["layout.show", { id: "panel" }]]
+    : [["tab.new", { mod: "specd", name: "specd", focus: true, props: { tab: true } }]];
 
 /** True for a copy a palette command opened as a tab: the two entries pass `tab` or `new`. The panel copy has no props. */
 export const isTabCopy = (props) => !!(props?.tab || props?.new);

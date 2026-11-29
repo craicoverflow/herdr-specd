@@ -5,8 +5,8 @@
   "palette": [
     {
       "title": "specd: Open",
-      "command": "tab.new",
-      "args": { "mod": "specd", "name": "specd", "focus": true, "props": { "tab": true } },
+      "command": "mod.open",
+      "args": { "name": "specd" },
       "words": "spec review plan tasks"
     }
     ,

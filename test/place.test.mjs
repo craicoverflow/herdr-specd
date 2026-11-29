@@ -1,11 +1,42 @@
 // core/place.js: where specd opens (panel or tab) and the request a tab copy hands to the panel copy.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { placeFor, requestFor, takeRequest, commandOf, isTabCopy, tabHost, folderFor, REQUEST_TTL_MS } from "../mods/specd/core/place.js";
+import fs from "node:fs";
+import { placeFor, hasSpecdPanel, isLauncher, openCommands, requestFor, takeRequest, commandOf, isTabCopy, tabHost, folderFor, REQUEST_TTL_MS } from "../mods/specd/core/place.js";
 
-test("placeFor: the specd layout is a panel, anything else a tab", () => {
-  assert.equal(placeFor("specd"), "panel");
-  for (const name of ["shepherdr", "", null, undefined, "specd-copy"]) assert.equal(placeFor(name), "tab", String(name));
+const specdLayout = JSON.parse(fs.readFileSync(new URL("../layouts/specd.json", import.meta.url), "utf8"));
+const withoutBlock = { id: "root", children: [{ id: "panel-body", type: "stack", children: [{ id: "files" }, { id: "tasks" }] }] };
+
+test("placeFor: a layout with the specd block in its panel-body stack is a panel, anything else a tab", () => {
+  assert.equal(placeFor(specdLayout), "panel");
+  assert.equal(hasSpecdPanel(specdLayout), true);
+  const renamed = { ...specdLayout, cloned_from: { name: "specd" } };
+  assert.equal(placeFor(renamed), "panel", "the block decides, not the layout's name");
+  const elsewhere = { id: "root", children: [{ id: "x", children: [{ id: "specd" }] }, { id: "panel-body", children: [{ id: "files" }] }] };
+  for (const tree of [withoutBlock, elsewhere, { id: "root" }, "specd", null, undefined]) assert.equal(placeFor(tree), "tab", JSON.stringify(tree));
+});
+
+test("openCommands: the panel (select then show, no tab) with the block, else a tab", () => {
+  assert.deepEqual(openCommands(specdLayout), [
+    ["layout.select", { stack: "panel-body", child: "specd" }],
+    ["layout.show", { id: "panel" }],
+  ]);
+  assert.deepEqual(openCommands(withoutBlock), [["tab.new", { mod: "specd", name: "specd", focus: true, props: { tab: true } }]]);
+  assert.deepEqual(openCommands(null)[0][0], "tab.new");
+  assert.ok(!openCommands(specdLayout).some(([name]) => name === "tab.new"));
+});
+
+test("isLauncher: only the overlay mod.open starts, never a tab copy, the panel copy or a diagram window", () => {
+  assert.equal(isLauncher({ overlay: "ov-1" }), true);
+  for (const p of [{}, undefined, null, { tab: true }, { new: true }, { overlay: "o", diagram: {} }, { overlay: "o", tab: true }]) assert.equal(isLauncher(p), false, JSON.stringify(p));
+});
+
+test("mod.json: specd: Open runs mod.open for specd, New spec still opens a tab", () => {
+  const palette = JSON.parse(fs.readFileSync(new URL("../mods/specd/mod.json", import.meta.url), "utf8")).palette;
+  const get = (title) => palette.find((p) => p.title === title);
+  assert.deepEqual([get("specd: Open").command, get("specd: Open").args], ["mod.open", { name: "specd" }]);
+  assert.deepEqual(get("specd: New spec").args, { mod: "specd", name: "specd new", focus: true, props: { new: true } });
+  assert.equal(get("specd: New spec").command, "tab.new");
 });
 
 test("commandOf names the palette command from the props it opens with", () => {
