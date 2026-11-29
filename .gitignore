@@ -1,7 +1,7 @@
 node_modules/
 out/
 .DS_Store
-.specd/
+/.specd/
 # Written by `herdr-app check` into a mod folder; the app regenerates them.
 mods/*/jsconfig.json
 mods/*/*.d.ts
