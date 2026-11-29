@@ -4,6 +4,7 @@ import { agentChoices, claimOwner, needsOwnerPick, preselected } from "../mods/s
 import { createSpec } from "../mods/specd/core/state.js";
 import { FLOW, resolveModels } from "../mods/specd/core/flow.js";
 
+const mkSpec = (o = {}) => createSpec({ id: "A-1", brief: "b", paths: { spec: "a.md" }, ...o });
 const spaces = [
   { id: "s1", name: "herdr", folder: "/code/herdr", tabs: [{ id: "tb1", name: "plan" }, { id: "tb2", name: "shell" }, { id: "tb3", name: "build" }] },
   { id: "s2", name: "docs", folder: "/code/docs", tabs: [{ id: "tb4", name: "write" }] },
