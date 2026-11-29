@@ -4,6 +4,8 @@ import * as fs from "fs/promises";
 import { exec, home, readTextFile, writeTextFile } from "herdr";
 import { readPermissionModeFile } from "../core/tasks.js";
 import { parseWorkerModel } from "../core/worker.js";
+import { parseTasksFile } from "../core/tasksfile.js";
+import { layoutPaths } from "../core/layout.js";
 import { claudeSessionFile, parseAddResult } from "../core/dispatch.js";
 
 const TIMEOUT = 60000;
@@ -58,3 +60,8 @@ export async function listTasks(dir) {
   try { return JSON.parse(await runTask(["herdr-task", "list", "--json", "--folder", dir]))?.tasks ?? null; } catch { return null; }
 }
 
+
+/** The parsed lines of the spec's tasks file (plans/<name>-tasks.md in the spec folder); [] when there is none. */
+export async function loadTaskLines(folder, name) {
+  return parseTasksFile(await read(`${folder}/${layoutPaths(name).tasks}`));
+}

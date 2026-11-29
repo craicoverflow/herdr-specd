@@ -4,17 +4,9 @@ import { orderItems, buildPrompt, addArgv, startArgv, planRetry } from "./tasks.
 import { FLOW, resolveModels } from "./flow.js";
 import { modelDefaults } from "./worker.js";
 import { withInstructions } from "./agents.js";
+import { resolveRepo } from "./build.js";
 
-/** `repo` (relative to the spec folder, "." for the folder itself) as a normalised absolute path. */
-export function resolveRepo(folder, repo) {
-  const out = folder.split("/").filter(Boolean);
-  for (const part of repo.split("/")) {
-    if (part === "" || part === ".") continue;
-    if (part === "..") out.pop();
-    else out.push(part);
-  }
-  return "/" + out.join("/");
-}
+export { resolveRepo }; // moved to core/build.js; this goes with dispatch
 
 const absolute = (folder, path) => (path.startsWith("/") ? path : resolveRepo(folder, path));
 
