@@ -3,7 +3,7 @@ import { div } from "gpui-kit";
 import { settings } from "herdr";
 import { v_flex, h_flex, TextView } from "gpui-base";
 import { localRanges } from "../core/anchors.js";
-import { sidePanel } from "./side.js";
+import { sidePanel, ownerBlock } from "./side.js";
 import { diagram } from "./diagram.js";
 import { gear } from "./settings.js";
 import { reviewColumns } from "../core/width.js";
@@ -55,7 +55,25 @@ function changedToggle({ t, changes, changedOnly, onToggleChanged }) {
     .on_click((_e, cx) => onToggleChanged(cx)).child(`Changed only · ${n}`);
 }
 
-export function documentView({ t, spec, doc, pieces, scroll, error, onBack, comments, diagrams, changes, changedOnly, onToggleChanged, layout = "wide", onViewSize, onSettings }) {
+// While the plan isn't there: who has the spec, whether it is still there, Send again and Open the
+// Assistant, the manual route when nobody live has it, and the picker when Send again asks.
+function waitingBanner({ t, w, narrow }) {
+  const button = (id, text, onClick, primary) => div().id(id).px(10).py(4).rounded(6).text_size(12).font_semibold()
+    .bg(primary ? t.accent : t.surface).text_color(primary ? t.background : t.foreground).border_1().border_color(primary ? t.accent : t.border)
+    .cursor_pointer().on_click((_e, cx) => onClick(cx)).child(text);
+  const buttons = [button("handoff-send", w.busy ? "Sending…" : "Send again", w.onSendAgain, !w.canOpen)];
+  if (w.canOpen) buttons.push(button("handoff-open", "Open the Assistant", w.onOpen, true));
+  return v_flex().id("handoff").gap(6).px(narrow ? 12 : 24).py(12).border_b_1().border_color(t.border).bg(t.surface)
+    .child(div().text_size(14).font_semibold().whitespace_normal().child(w.title))
+    .child(div().id("handoff-status").text_size(12).text_color(w.gone ? t.blocked : t.muted).whitespace_normal()
+      .child(`${w.status} · the plan isn't there yet; this switches to its review when it appears.`))
+    .children(w.manual ? [div().id("handoff-manual").text_size(12).text_color(t.foreground).whitespace_normal().child(w.manual)] : [])
+    .children(w.error ? [div().text_size(12).text_color(t.blocked).whitespace_normal().child(w.error)] : [])
+    .child(h_flex().gap(8).flex_wrap().children(buttons))
+    .children(w.owner?.pick ? [ownerBlock({ t, owner: w.owner })] : []);
+}
+
+export function documentView({ t, spec, doc, pieces, scroll, error, onBack, comments, diagrams, changes, changedOnly, onToggleChanged, layout = "wide", onViewSize, onSettings, waiting }) {
   const s = spec.state;
   const narrow = layout === "narrow";
   const header = h_flex().gap(narrow ? 8 : 12).px(narrow ? 12 : 24).py(10).items_center().flex_wrap().border_b_1().border_color(t.border)
@@ -68,7 +86,18 @@ export function documentView({ t, spec, doc, pieces, scroll, error, onBack, comm
     .child(gear(t, onSettings));
   let body;
   if (error) body = div().p(24).text_color(t.blocked).child(error);
-  else if (doc == null) body = div().p(24).text_color(t.muted).child(`The ${s.phase} document isn't there yet (${spec.path ?? "no path"}).`);
+  else if (doc == null && waiting) {
+    // The approved spec, read only (no comments), under the handoff.
+    const ctx = { t, pending: [], sel: null, onSelect: () => {}, last: [] };
+    const text = v_flex().id("doc").flex_1().min_w(0).min_h(0).overflow_y_scrollbar().track_scroll(scroll).px(narrow ? 12 : 24).py(16).gap(6)
+      .on_size_change((size, cx) => diagrams.onSize(size.width / (Number(settings().zoom) || 1), cx))
+      .child(div().text_size(11).font_semibold().text_color(t.dim).child("THE APPROVED SPEC"))
+      .children(pieces.length ? pieces.map((p, i) => (p.kind === "mermaid"
+        ? diagram({ t, i, code: p.code, pic: diagrams.store.pic(p.code), missing: diagrams.store.missing,
+          showInstall: false, availW: diagrams.availW, onOpen: diagrams.onOpen })
+        : piece(p, i, ctx))) : [div().text_size(13).text_color(t.muted).child(`The spec isn't there (${spec.state.paths?.spec ?? "no path"}).`)]);
+    body = v_flex().flex_1().min_h(0).min_w(0).child(waitingBanner({ t, w: waiting, narrow })).child(text);
+  } else if (doc == null) body = div().p(24).text_color(t.muted).child(`The ${s.phase} document isn't there yet (${spec.path ?? "no path"}).`);
   else {
     const firstDiagram = pieces.findIndex((p) => p.kind === "mermaid");
     const last = (changes?.comments ?? []).filter((c) => c.status !== "outdated");

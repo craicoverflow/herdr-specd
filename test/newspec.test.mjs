@@ -47,7 +47,7 @@ test("autoReview: after a submitted round, waits until the document differs from
   assert.equal(autoReview(state, "# Spec v2", "# Spec").status, "review");
 });
 
-import { planApproval, approveBlock } from "../mods/specd/core/newspec.js";
+import { planApproval, approveBlock, handoffMessage, assistantFor, waitingFor } from "../mods/specd/core/newspec.js";
 import { documentReady } from "../mods/specd/core/state.js";
 
 const inReview = () => documentReady(planNewSpec({ id: "DEMO-1", brief: "Add login", existingIds: [] }).state);
@@ -67,13 +67,14 @@ test("approve: not in review gives a reason; a plan in review can be approved (t
   assert.match(approveBlock({ ...inReview(), phase: "build" }), /already approved/);
 });
 
-test("approve: Plan drafting, plan model, prompt is the specd-plan skill plus the plan and task-list paths", () => {
-  const { state, model, message } = planApproval({ state: inReview() });
-  assert.equal(state.phase, "plan");
-  assert.equal(state.status, "drafting");
-  assert.deepEqual(model, { model: "opus", effort: "high" });
-  assert.match(message, /^\/specd-plan/);
-  assert.match(message, /Save the plan to plans\/DEMO-1-plan\.md and the task list to plans\/DEMO-1-tasks\.md/);
+test("approve spec: Plan drafting, and the handoff asking the Assistant to run specd-plan for the spec; no agent model", () => {
+  const out = planApproval({ state: inReview() });
+  assert.equal(out.state.phase, "plan");
+  assert.equal(out.state.status, "drafting");
+  assert.equal(out.model, undefined, "specd starts no plan agent");
+  assert.equal(out.message, handoffMessage(out.state.paths));
+  assert.match(out.message, /^\/specd-plan\n\nPlan the spec at specs\/DEMO-1-spec\.md\./);
+  assert.match(out.message, /Save the plan to plans\/DEMO-1-plan\.md and the task list to plans\/DEMO-1-tasks\.md/);
 });
 
 // ---- Approve plan: the plan agent creates the tasks, not the mod --------------------------------
@@ -102,4 +103,76 @@ test("the plan agent writes the plan and tasks files, then stops without creatin
   assert.match(b, /^Plan the spec at specs\/D-1-spec\.md\./);
   assert.match(b, /Then stop\. Don't create any Herdr tasks until you're told the plan is approved\./);
   assert.match(b, /Save the plan to plans\/D-1-plan\.md and the task list to plans\/D-1-tasks\.md\.$/);
+});
+
+// ---- Approve spec hands off to the space's Assistant ---------------------------------------------
+
+const SPACES = [
+  { id: "sp-a", name: "alpha", folder: "/work/a", tabs: [{ id: "tb-a", name: "Assistant" }] },
+  { id: "sp-b", name: "beta", folder: "/work/b", tabs: [{ id: "tb-b", name: "Assistant" }] },
+];
+const coord = (address, space, extra = {}) => ({ address, state: "live", cwd: "/elsewhere",
+  labels: { "herdr.role": "coordinator", "herdr.space": space, "herdr.tab": `tb-${space.slice(3)}` }, ...extra });
+
+test("assistantFor: the one live Assistant of the spec's space (by its herdr.space label)", () => {
+  const r = assistantFor({ terminals: [coord("t1", "sp-b"), coord("t2", "sp-a"), { address: "w", state: "live", labels: { "herdr.role": "worker", "herdr.space": "sp-a" } }], spaces: SPACES, folder: "/work/a/" });
+  assert.equal(r.kind, "one");
+  assert.equal(r.space, "alpha");
+  assert.deepEqual([r.target.terminal, r.target.tab, r.target.space, r.target.spaceName, r.target.other], ["t2", "tb-a", "sp-a", "alpha", false]);
+  assert.deepEqual(r.choices.map((c) => [c.terminal, c.group, c.other]), [["t2", "alpha", false], ["t1", "Other spaces", true]]);
+});
+
+test("assistantFor: none in the space offers the others (each asks first), none anywhere offers nothing", () => {
+  const r = assistantFor({ terminals: [coord("t1", "sp-b"), coord("dead", "sp-a", { state: "exited" })], spaces: SPACES, folder: "/work/a" });
+  assert.equal(r.kind, "none");
+  assert.equal(r.target, null);
+  assert.deepEqual(r.choices.map((c) => [c.terminal, c.other, c.where]), [["t1", true, "beta Assistant"]]);
+  const empty = assistantFor({ terminals: [], spaces: SPACES, folder: "/work/a" });
+  assert.deepEqual([empty.kind, empty.target, empty.choices], ["none", null, []]);
+});
+
+test("assistantFor: several in the space is a pick, none preselected", () => {
+  const r = assistantFor({ terminals: [coord("t1", "sp-a"), coord("t2", "sp-a")], spaces: SPACES, folder: "/work/a" });
+  assert.equal(r.kind, "several");
+  assert.equal(r.target, null);
+  assert.deepEqual(r.choices.map((c) => [c.terminal, c.other, c.selected]), [["t1", false, false], ["t2", false, false]]);
+});
+
+test("assistantFor: no space for the folder falls back to the focused space, then to the Assistant's folder", () => {
+  const byFocus = assistantFor({ terminals: [coord("t1", "sp-b")], spaces: SPACES, folder: "/nowhere", focused: { space: "sp-b" } });
+  assert.equal(byFocus.target?.terminal, "t1");
+  const byCwd = assistantFor({ terminals: [{ address: "t9", state: "live", cwd: "/x", labels: { "herdr.role": "coordinator" } }], spaces: [], folder: "/x" });
+  assert.equal(byCwd.target?.terminal, "t9");
+});
+
+const handed = (owner) => ({ ...planApproval({ state: inReview() }).state, owners: owner ? { plan: owner } : {} });
+
+test("waitingFor: who it was handed to, still there, with Send again and Open the Assistant", () => {
+  const w = waitingFor({ state: handed({ terminal: "t2", assistant: "alpha", at: 1 }), alive: true });
+  assert.equal(w.title, "Handed to alpha Assistant to run specd-plan");
+  assert.equal(w.status, "Still there");
+  assert.deepEqual([w.gone, w.canOpen, w.canSend, w.manual], [false, true, true, null]);
+});
+
+test("waitingFor: a gone Assistant says so and shows the manual route", () => {
+  const w = waitingFor({ state: handed({ terminal: "t2", assistant: "alpha", at: 1 }), alive: false });
+  assert.equal(w.title, "Handed to alpha Assistant to run specd-plan");
+  assert.match(w.status, /^Gone/);
+  assert.equal(w.gone, true);
+  assert.equal(w.canOpen, false);
+  assert.match(w.manual, /run the specd-plan skill for specs\/DEMO-1-spec\.md/);
+  assert.match(w.manual, /plans\/DEMO-1-plan\.md/);
+});
+
+test("waitingFor: no Assistant took it shows the manual route; an agent that isn't an Assistant is named by its terminal", () => {
+  const none = waitingFor({ state: handed(null), alive: false });
+  assert.match(none.title, /No Assistant/);
+  assert.equal(none.canOpen, false);
+  assert.match(none.manual, /specd-plan/);
+  assert.equal(waitingFor({ state: handed({ terminal: "t7", at: 1 }), alive: true }).title, "Handed to terminal t7 to run specd-plan");
+});
+
+test("waitingFor: only while the plan is being drafted", () => {
+  assert.equal(waitingFor({ state: inReview(), alive: true }), null);
+  assert.equal(waitingFor({ state: { ...handed(null), status: "review" }, alive: true }), null);
 });

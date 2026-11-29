@@ -415,3 +415,128 @@ test("the panel copy gives a new coordinator its instructions once (specd.instru
     H.setTerminals([]);
   }
 });
+
+// ---- Approve spec hands off to the space's Assistant ----------------------------------------------
+
+const PLAN_FILE = `plans/${TICKET_ID}-plan.md`;
+const SPEC_FILE = `specs/${TICKET_ID}-spec.md`;
+const sendsTo = () => journal.filter((e) => e.type === "hc" && e.args[0] === "send").map((e) => ({ to: e.args[1], text: e.args[2] }));
+const assistant = (address, space, extra = {}) => ({ address, state: "live", cwd: "/x", labels: { "herdr.role": "coordinator", "herdr.space": space, "herdr.tab": `${space}-tab` }, ...extra });
+async function handoffSpec(name, terminals) {
+  const dir = folder(name, { files: TICKET });
+  H.setSpaces([{ id: "sp-home", name: "home", folder: dir, tabs: [] }, { id: "sp-far", name: "far", folder: "/far", tabs: [] }]);
+  H.setTerminals(terminals);
+  const v = await open(dir, TICKET_ID);
+  await settle();
+  if (!v.spec) await v.open(TICKET_ID);
+  journal.length = 0;
+  return { dir, v };
+}
+const onDisk = (dir) => JSON.parse(fs.readFileSync(`${dir}/.specd/specs/${TICKET_ID}/state.json`, "utf8"));
+const cleanup = () => { H.setTerminals([]); H.setSpaces(null); };
+
+test("Approve spec sends one message, to the space's Assistant, naming specd-plan and the spec; no agent starts", async (t) => {
+  t.after(cleanup);
+  const { dir, v } = await handoffSpec("handoff-one", [assistant("a-home", "sp-home"), assistant("a-far", "sp-far"), { address: "w1", state: "live", labels: { "herdr.role": "worker" } }]);
+  await step(v, () => v.approve(cx));
+  const sent = sendsTo();
+  assert.equal(sent.length, 1, "exactly one message");
+  assert.equal(sent[0].to, "a-home");
+  assert.match(sent[0].text, /specd-plan/);
+  assert.ok(sent[0].text.includes(SPEC_FILE));
+  assert.deepEqual([runs("tab.new").length, journal.filter((e) => e.type === "hc" && e.args[0] === "run").length], [0, 0], "no agent started");
+  const s = onDisk(dir);
+  assert.deepEqual([s.phase, s.status, s.owners.plan.terminal, s.owners.plan.assistant], ["plan", "drafting", "a-home", "home"]);
+  assert.equal(v.noteError, null);
+});
+
+test("waiting for the plan: who has it, gone when closed, Send again and Open the Assistant; the spec stays readable", async (t) => {
+  t.after(cleanup);
+  const { dir, v } = await handoffSpec("handoff-wait", [assistant("a-home", "sp-home")]);
+  await step(v, () => v.approve(cx));
+  await v.reload();
+  let w = v.waiting();
+  assert.equal(w.title, "Handed to home Assistant to run specd-plan");
+  assert.equal(w.status, "Still there");
+  assert.ok(v.spec.specDoc?.includes("Export the monthly report"), "the approved spec is shown");
+  assert.ok(v.pieces.length > 0);
+  for (const width of [280, 510, 900]) { v.viewW = width; assert.doesNotThrow(() => v.render(cx), `waiting at ${width}`); }
+
+  journal.length = 0;
+  await step(v, () => v.sendAgain(cx));
+  assert.deepEqual(sendsTo().map((s) => s.to), ["a-home"], "Send again: one more, to the same Assistant");
+  v.openAssistant(cx);
+  assert.deepEqual(runs("pane.focus"), [{ terminal: "a-home" }]);
+  assert.deepEqual(runs("space.select"), [{ id: "sp-home" }]);
+
+  H.setTerminals([assistant("a-home", "sp-home", { state: "exited" })]);
+  w = v.waiting();
+  assert.equal(w.gone, true);
+  assert.match(w.status, /^Gone/);
+  assert.match(w.manual, /specd-plan/);
+  assert.doesNotThrow(() => v.render(cx));
+
+  // A new Assistant in the space: Send again hands it over and records it.
+  H.setTerminals([assistant("a-new", "sp-home")]);
+  journal.length = 0;
+  await step(v, () => v.sendAgain(cx));
+  assert.deepEqual(sendsTo().map((s) => s.to), ["a-new"]);
+  assert.equal(onDisk(dir).owners.plan.terminal, "a-new");
+
+  // The plan appears: the pane is the plan review on the next reload (the poll).
+  fs.mkdirSync(`${dir}/plans`, { recursive: true });
+  fs.writeFileSync(`${dir}/${PLAN_FILE}`, "# Plan\n\n## Task 1: CSV\n");
+  assert.equal(await v.reload(), true);
+  assert.deepEqual([v.spec.state.phase, v.spec.state.status], ["plan", "review"]);
+  assert.ok(v.spec.doc.startsWith("# Plan"));
+  assert.equal(v.waiting(), null);
+  assert.doesNotThrow(() => v.render(cx));
+});
+
+test("no Assistant in the space: the picker offers the others, and nothing is sent until one is picked and confirmed", async (t) => {
+  t.after(cleanup);
+  const { dir, v } = await handoffSpec("handoff-none-here", [assistant("a-far", "sp-far")]);
+  await step(v, () => v.approve(cx));
+  assert.equal(sendsTo().length, 0);
+  assert.deepEqual(v.ownerPick.choices.map((c) => [c.terminal, c.other]), [["a-far", true]]);
+  assert.equal(fs.existsSync(`${dir}/.specd/specs/${TICKET_ID}/state.json`) && onDisk(dir).phase === "plan", false, "not approved yet");
+  v.ownerPick = { ...v.ownerPick, selected: "a-far" };
+  await step(v, () => v.sendOwner(cx));
+  assert.equal(sendsTo().length, 0, "another space asks first");
+  assert.equal(v.ownerPick.confirm, true);
+  await step(v, () => v.pickOwner(v.ownerPick.choices[0], cx));
+  assert.deepEqual(sendsTo().map((s) => s.to), ["a-far"]);
+  assert.deepEqual([onDisk(dir).phase, onDisk(dir).owners.plan.assistant], ["plan", "far"]);
+  assert.equal(runs("tab.new").length, 0);
+});
+
+test("several Assistants in the space: the picker, none preselected; picking one sends to it alone", async (t) => {
+  t.after(cleanup);
+  const { v } = await handoffSpec("handoff-several", [assistant("a1", "sp-home"), assistant("a2", "sp-home")]);
+  await step(v, () => v.approve(cx));
+  assert.equal(sendsTo().length, 0);
+  assert.equal(v.ownerPick.selected, null);
+  assert.deepEqual(v.ownerPick.choices.map((c) => c.terminal), ["a1", "a2"]);
+  await step(v, () => v.pickOwner(v.ownerPick.choices[1], cx));
+  assert.deepEqual(sendsTo().map((s) => s.to), ["a2"]);
+});
+
+test("no Assistant anywhere: the manual route, nothing sent, no agent started", async (t) => {
+  t.after(cleanup);
+  const { dir, v } = await handoffSpec("handoff-none", []);
+  await step(v, () => v.approve(cx));
+  assert.equal(sendsTo().length, 0);
+  assert.equal(runs("tab.new").length, 0);
+  assert.deepEqual([onDisk(dir).phase, onDisk(dir).owners.plan], ["plan", undefined]);
+  await v.reload();
+  const w = v.waiting();
+  assert.match(w.title, /No Assistant/);
+  assert.match(w.manual, /specd-plan/);
+  assert.doesNotThrow(() => v.render(cx));
+  // "Start a new agent" in a handoff picker never starts one: it takes the manual route.
+  const { v: v2 } = await handoffSpec("handoff-new-row", [assistant("a-far", "sp-far")]);
+  await step(v2, () => v2.approve(cx));
+  await step(v2, () => v2.startNewOwner(cx));
+  assert.deepEqual([sendsTo().length, runs("tab.new").length], [0, 0]);
+  assert.equal(v2.spec.state.phase, "plan");
+});

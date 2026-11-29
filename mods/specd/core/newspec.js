@@ -2,6 +2,8 @@
 import { createSpec, documentReady, approve } from "./state.js";
 import { layoutPaths } from "./layout.js";
 import { resolveModels, fillPrompt } from "./flow.js";
+import { terminalFolder } from "./coordinator.js";
+import { OTHER_SPACES } from "./owner.js";
 
 /** `models` is the dialog's choice ({spec?}); `config` is .specd/config.json. Throws a message fit to show; `code: "used"` for a taken ID. */
 export function planNewSpec({ id, brief, existingIds, models, config }) {
@@ -27,16 +29,72 @@ export function autoReview(state, doc, submitted = null) {
 }
 
 /**
- * S6: approve the spec. The state to save (Plan, drafting), the plan agent's model and the first
- * message. Throws a message fit to show while comments are pending or the spec isn't in review.
+ * S6: approve the spec. The state to save (Plan, drafting) and the message handing it to the space's
+ * Assistant; specd starts no plan agent. Throws a message fit to show while comments are pending or
+ * the spec isn't in review.
  */
-export function planApproval({ state, config }) {
+export function planApproval({ state }) {
   const next = approve(state);
   if (next.phase !== "plan") throw new Error("Only a spec in review is approved here.");
-  const chosen = resolveModels(config, next);
-  const { spec, plan, tasks } = next.paths;
-  const message = fillPrompt("plan", { id: state.id, brief: state.brief, specPath: spec, planPath: plan, tasksPath: tasks });
-  return { state: next, model: chosen.plan, message };
+  return { state: next, message: handoffMessage(next.paths) };
+}
+
+/**
+ * What the Assistant is told on Approve spec: run the specd-plan skill for the spec, writing the plan
+ * and task list, then wait; Approve plan later tells the same Assistant to create and start the tasks.
+ */
+export function handoffMessage({ spec, plan, tasks }) {
+  return fillPrompt("plan", { specPath: spec, planPath: plan, tasksPath: tasks });
+}
+
+const trimSlash = (f) => (f ?? "").replace(/\/+$/, "");
+const spaceOf = (k) => k.labels?.["herdr.space"] ?? k.labels?.["herdr.coordinator.space"] ?? null;
+
+/**
+ * The spec's space's Assistant (a live `herdr.role=coordinator` terminal, as instructCoordinators
+ * finds them). The space is the one whose folder is `folder`, else the `focused` one; an Assistant
+ * belongs to the space its `herdr.space` label names (no label: the space whose folder it works in).
+ * -> { kind: "one" | "several" | "none", space: "<name>", target: row | null, choices: [row] }, the
+ * spec's space's Assistants first. A row has the picker's shape ({ terminal, tab, label, where, group,
+ * other, selected }) plus { space, spaceName }; one in another space is `other` (asked before sending).
+ */
+export function assistantFor({ terminals, spaces, folder, focused }) {
+  const want = trimSlash(folder);
+  let homes = want ? (spaces ?? []).filter((s) => trimSlash(s.folder) === want) : [];
+  if (!homes.length && focused?.space) homes = (spaces ?? []).filter((s) => s.id === focused.space);
+  const home = new Set(homes.map((s) => s.id));
+  const homeName = homes[0]?.name ?? "";
+  const byId = new Map((spaces ?? []).map((s) => [s.id, s]));
+  const live = (terminals ?? []).filter((k) => k?.state === "live" && k.labels?.["herdr.role"] === "coordinator");
+  const mineOf = (k) => (spaceOf(k) ? home.has(spaceOf(k)) : trimSlash(terminalFolder(k)) === want);
+  const row = (k) => {
+    const mine = mineOf(k);
+    const sp = byId.get(spaceOf(k));
+    const spaceName = sp?.name ?? (mine ? homeName : "");
+    const where = spaceName ? `${spaceName} Assistant` : `Assistant ${k.address}`;
+    return { terminal: k.address, tab: k.labels?.["herdr.tab"], space: spaceOf(k), spaceName, label: where, where,
+      group: mine ? homeName || "This space" : OTHER_SPACES, other: !mine, selected: false };
+  };
+  const rows = live.map(row);
+  const mine = rows.filter((r) => !r.other);
+  const kind = mine.length === 1 ? "one" : mine.length ? "several" : "none";
+  return { kind, space: homeName, target: kind === "one" ? mine[0] : null, choices: [...mine, ...rows.filter((r) => r.other)] };
+}
+
+/**
+ * What the pane shows while the plan isn't there yet (plan, drafting), else null. `alive`: the plan
+ * owner's terminal is still there. -> { title, status, gone, canOpen, canSend, manual } where
+ * `manual` is the do-it-yourself route, shown when nobody live has it.
+ */
+export function waitingFor({ state, alive }) {
+  if (state?.phase !== "plan" || state.status !== "drafting") return null;
+  const { spec, plan } = state.paths ?? {};
+  const manual = `Or plan it yourself: ask an agent in this folder to run the specd-plan skill for ${spec}, saving the plan to ${plan}.`;
+  const owner = state.owners?.plan;
+  if (!owner?.terminal) return { title: "No Assistant took this spec yet", status: "Nobody is planning it", gone: true, canOpen: false, canSend: true, manual };
+  const to = typeof owner.assistant === "string" ? `${owner.assistant ? `${owner.assistant} ` : ""}Assistant` : `terminal ${owner.terminal}`;
+  return { title: `Handed to ${to} to run specd-plan`, status: alive ? "Still there" : "Gone: its terminal is closed",
+    gone: !alive, canOpen: Boolean(alive), canSend: true, manual: alive ? null : manual };
 }
 
 /** What the plan agent is told when its plan is approved: it, not the mod, creates the tasks. */
