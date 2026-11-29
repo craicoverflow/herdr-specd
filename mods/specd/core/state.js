@@ -25,7 +25,6 @@ function fresh(fields) {
     round: 1,
     owners: {},
     pending: [],
-    dispatch: { review: false, created: {} },
     ...fields,
   };
 }

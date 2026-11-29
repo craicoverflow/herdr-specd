@@ -57,7 +57,7 @@ export async function loadSpecs(folder) {
       const docPath = currentDocPath(state) ?? state.paths?.spec;
       const docText = docPath ? await read(join(folder, docPath)) : null;
       const specText = state.paths?.spec === docPath ? docText : await read(join(folder, state.paths.spec));
-      const tasksText = await read(`${specsDir(folder)}/${name}/manifest.json`); // the Tasks column: the dispatch list
+      const tasksText = await read(`${folder}/${state.paths?.tasks ?? layoutPaths(name).tasks}`); // the Tasks column: lines of the tasks file
       rows.push({ ...summarize(state, { docText: specText, tasksText }), dir: name, specPath: state.paths?.spec ?? null });
     } catch (e) {
       errors.push({ id: name, message: String(e?.message ?? e) });

@@ -13,18 +13,16 @@ test("docTitle: null without heading", () => {
   assert.equal(docTitle(null), null);
 });
 
+const LINES = "- [ ] [[a-plan#Task 1]] · A-1\n- [x] [[a-plan#Task 2]]\nnotes\n- [ ] [[a-plan#Task 3]]\n";
 const state = (o) => ({ id: "A-1", phase: "plan", status: "review", pending: [], paths: {}, ...o });
 
 test("summarize: id, title from document, phase, pending and task counts", () => {
-  const s = summarize(state({ pending: [{}, {}] }), { docText: "# T\n", tasksText: JSON.stringify({ items: [{}, {}, {}] }) });
+  const s = summarize(state({ pending: [{}, {}] }), { docText: "# T\n", tasksText: LINES });
   assert.deepEqual(s, { id: "A-1", jira: "A-1", title: "T", phase: "plan", status: "review", pending: 2, tasks: 3 });
 });
 test("summarize: falls back to the ID when there is no document or heading; no tasks file is null", () => {
   assert.equal(summarize(state(), { docText: null, tasksText: null }).title, "A-1");
   assert.equal(summarize(state(), { docText: "x", tasksText: null }).tasks, null);
-});
-test("summarize: broken tasks.json counts as no tasks", () => {
-  assert.equal(summarize(state(), { docText: "# T", tasksText: "{nope" }).tasks, null);
 });
 test("sortSummaries: by ID, natural order", () => {
   const out = sortSummaries([{ id: "P-10" }, { id: "P-2" }, { id: "A-1" }]).map((s) => s.id);
@@ -32,8 +30,7 @@ test("sortSummaries: by ID, natural order", () => {
 });
 
 test("summarize: a done mark in the list's file changes nothing: Herdr owns status", () => {
-  const text = JSON.stringify({ manifest: 1, items: [{ id: "t1", done: true }, { id: "t2" }, { id: "t3", done: false }] });
-  assert.equal(summarize({ id: "A", phase: "build", status: "approved", pending: [] }, { docText: null, tasksText: text }).tasks, 3);
+  assert.equal(summarize({ id: "A", phase: "build", status: "approved", pending: [] }, { docText: null, tasksText: LINES }).tasks, 3);
 });
 
 test("docTitle: the frontmatter title wins; a # comment inside frontmatter is not a heading", () => {

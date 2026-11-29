@@ -16,26 +16,3 @@ export function planInstructions({ specPath, planPath, tasksPath }) {
     `Save the plan to ${planPath} and the task list to ${tasksPath}.`,
   ].join("\n");
 }
-
-export function taskInstructions({ specPath, planPath, section, source }) {
-  const focus = source
-    ? `Build only this task: "${section}" (${source.file}, lines ${source.startLine}-${source.endLine}, quoted below). Do not start other tasks from the plan, even small ones.`
-    : `Build only this task: the plan's section "${section}". Do not start other tasks from the plan, even small ones.`;
-  return [
-    `Spec: ${specPath}`,
-    ...(planPath && planPath !== specPath ? [`Plan: ${planPath}`] : []),
-    focus,
-    "Don't mark this or any other task complete in the plan, the tasks file or any checklist. Shepherdr tracks status, and other workers build other tasks in parallel.",
-    "When it's committed and its verification passes, run `herdr-task ready`.",
-  ].join("\n");
-}
-
-export function checkpointInstructions({ specPath, planPath, title, checks }) {
-  return [
-    `Spec: ${specPath}`,
-    ...(planPath && planPath !== specPath ? [`Plan: ${planPath}`] : []),
-    `This is the checkpoint "${title}". Run these checks and change nothing:`,
-    ...checks.map((c) => `- ${c}`),
-    "Report what passed and what failed. Don't mark anything complete in the plan, the tasks file or any checklist.",
-  ].join("\n");
-}

@@ -18,7 +18,7 @@ test("S1 createSpec: spec phase, drafting, round 1, defaults", () => {
   assert.equal(s.round, 1);
   assert.deepEqual(s.pending, []);
   assert.deepEqual(s.owners, {});
-  assert.deepEqual(s.dispatch, { review: false, created: {} });
+  assert.equal("dispatch" in s, false);
   assert.deepEqual(s.models, {}); // folder config and the defaults supply models
 });
 

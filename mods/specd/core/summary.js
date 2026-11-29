@@ -1,5 +1,6 @@
 // One row of the spec list. Pure: the caller reads the files and passes their text.
 import { parseFrontmatter, jiraOf } from "./layout.js";
+import { parseTasksFile } from "./tasksfile.js";
 
 /** The title of a document: its frontmatter `title`, else its first ATX heading outside code fences, or null. */
 export function docTitle(text) {
@@ -21,15 +22,9 @@ export function docTitle(text) {
   return null;
 }
 
-/** Items to dispatch in a manifest.json text. */
+/** The task lines in a tasks file text; null when there is no file. */
 function taskCount(text) {
-  if (typeof text !== "string") return null;
-  try {
-    const items = JSON.parse(text)?.items;
-    return Array.isArray(items) ? items.length : null;
-  } catch {
-    return null;
-  }
+  return typeof text === "string" ? parseTasksFile(text).length : null;
 }
 
 /** { id, title, phase, status, pending, tasks } for a parsed state and the texts of its files. */

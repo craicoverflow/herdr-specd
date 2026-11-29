@@ -78,7 +78,7 @@ test("a spec file in the old layout (specs/<ID>/ folders) is not listed", async 
 
 test("a record with no spec file is listed only while its spec is being written", async () => {
   const dir = folder("ghost", { files: TICKET, repos: [] });
-  const record = (id, phase, status) => ({ state: 1, id, brief: "b", paths: {}, models: {}, phase, status, round: 1, owners: {}, pending: [], dispatch: { review: false, created: {} } });
+  const record = (id, phase, status) => ({ state: 1, id, brief: "b", paths: {}, models: {}, phase, status, round: 1, owners: {}, pending: [], dispatch: { review: true, created: { x: 1 } } }); // a state.json from before: the field is ignored
   fs.mkdirSync(`${dir}/.specd/specs/writing`, { recursive: true });
   fs.writeFileSync(`${dir}/.specd/specs/writing/state.json`, JSON.stringify(record("writing", "spec", "drafting")));
   fs.mkdirSync(`${dir}/.specd/specs/stale`, { recursive: true });
