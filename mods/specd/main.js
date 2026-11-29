@@ -2,11 +2,12 @@
 // Never start async work from render(): work starts in init, timers or commands.
 import { View, div } from "gpui-kit";
 import { ScrollHandle, InputState } from "gpui-base";
-import { readTextFile, focused, spaces, props, theme, nextCommand, watchFolder, window, notify, openOverlay, closeOverlay, checking, pickFiles, pickFolder } from "herdr";
+import { readTextFile, focused, spaces, props, panes, run, shared, setShared, theme, nextCommand, watchFolder, window, notify, openOverlay, closeOverlay, checking, pickFiles, pickFolder } from "herdr";
 import { pieces } from "./core/pieces.js";
+import { placeFor, isTabCopy, commandOf, requestFor, takeRequest, tabHost, folderFor } from "./core/place.js";
 import { roundChanges } from "./core/rounds.js";
 import { loadSpecs, loadSpec, saveState, createState, usedIds, lastRound, specsDir, adoptFiles, saveRound, scanFound, dismissFound, adoptFound, relocatePlan, plansNaming } from "./io/files.js";
-import { adapterFor, defaultAdapter, loadAdapterById, folderConfig, ownerAlive, liveAgents, startAgent, sendMessage } from "./io/agents.js";
+import { adapterFor, defaultAdapter, loadAdapterById, folderConfig, folderConfigText, saveFolderInstructions, ownerAlive, liveAgents, startAgent, sendMessage, instructCoordinators } from "./io/agents.js";
 import { reviewText } from "./core/review.js";
 import { firstMessage } from "./core/submit.js";
 import { claimOwner, needsOwnerPick } from "./core/owner.js";
@@ -23,9 +24,13 @@ import { lineStarts } from "./core/anchors.js";
 import { addComment, editComment, removeComment, pieceIndexAt, selectionAnchor } from "./core/comments.js";
 import { list } from "./ui/list.js";
 import { documentView } from "./ui/document.js";
+import { layoutFor } from "./core/width.js";
 import { Diagrams, isDark } from "./io/mermaid.js";
 import { zoomView } from "./ui/diagram.js";
+import { settingsView } from "./ui/settings.js";
 import { dispatchView } from "./ui/dispatch.js";
+import { resolveInstructions, folderInstructions, parseUserInstructions, appliesNote } from "./core/agents.js";
+import { userInstructions, saveUserInstructions, INSTRUCTIONS_KEY } from "./io/settings.js";
 import { dispatchRows, previewArgvs, runDispatch, dispatchSummary, errorsMessage } from "./core/dispatch.js";
 import { addTask, startTask, writePromptFile, parentMode, listTasks, workerModel } from "./io/herdr-task.js";
 import { buildView } from "./ui/build.js";
@@ -38,8 +43,7 @@ export default class Specd extends View {
   init(_props, cx) {
     // The terminal that was focused when the palette entry ran (or a folder given as a prop).
     // A new tab has no terminal yet, so fall back to the folder of the space it opened in.
-    const f = focused();
-    this.folder = props()?.folder ?? f?.cwd ?? spaces().find((s) => s.id === f?.space)?.folder ?? null;
+    this.folder = folderFor({ prop: props()?.folder, focused: focused(), spaces: spaces() });
     this.specs = [];
     this.errors = [];
     this.found = []; // specs written outside specd (S11)
@@ -63,13 +67,39 @@ export default class Specd extends View {
     // A natural-size diagram window is this same mod opened with a `diagram` prop: it shows the picture only.
     this.zoom = props()?.diagram ?? null;
     if (this.zoom) return;
+    // In the `specd` layout a copy that opened as a tab (a palette command) hands its request to
+    // the panel copy and closes its own tab; the panel copy takes it in pollRequest.
+    const place = placeFor(shared("layout"));
+    if (place === "panel" && isTabCopy(props())) {
+      this.handOff(cx);
+      return;
+    }
+    this.lastReq = 0;
+    // The panel copy follows the focused space; a tab copy keeps the folder it opened with.
+    this.follow = place === "panel" && !isTabCopy(props());
     this.diagrams = new Diagrams();
     this.docW = 800;
-    this.settingsOpen = false;
+    this.viewW = 900;
+    this.settingsPage = false; // the settings page is showing; Back returns to whatever was under it
+    this.settingsSaved = false;
     this.mmdcInput = InputState.new({ placeholder: "mmdc" });
     this.mmdcInput.set_value(this.diagrams.settings.mmdc);
     this.puppeteerInput = InputState.new({ placeholder: "/path/to/puppeteer.json" });
     this.puppeteerInput.set_value(this.diagrams.settings.puppeteer);
+    // Agents section: a user-default and a folder-override editor per role, saved shortly after typing stops.
+    this.agentInputs = {};
+    this.agentStatus = {};
+    this.agentTimers = {};
+    this.agentCfg = undefined; // the folder's config.json text as this page last read or wrote it
+    for (const role of ["coordinator", "worker"]) {
+      this.agentStatus[role] = { error: null, saved: false };
+      this.agentInputs[role] = {
+        user: InputState.new({ placeholder: "Used for every folder", multi_line: true }),
+        folder: InputState.new({ placeholder: "Only for this folder", multi_line: true }),
+      };
+      for (const scope of ["user", "folder"]) this.agentInputs[role][scope].on("change", (_e, cx) => this.agentTyped(role, scope, cx));
+    }
+    this.agentLoading = false;
     this.input = InputState.new({ placeholder: "Comment on the selection" });
     this.input.on("submit", (_e, cx) => this.add(cx));
     this.editInput = InputState.new({ placeholder: "Edit the comment" });
@@ -89,24 +119,26 @@ export default class Specd extends View {
     this.newInputs.id.on("submit", (_e, cx) => this.startNew(cx));
     this.newInputs.brief.on("submit", (_e, cx) => this.startNew(cx));
     if (this.creating) cx.spawn(async (cx) => { await this.fillModels(); cx.notify(); });
-    if (!this.folder) return;
+    if (place === "panel") {
+      // A request written before this copy started (its stack child wasn't running) is taken now,
+      // later ones on the poll.
+      const poll = (cx) => cx.spawn(async (cx) => {
+        const moved = this.syncFolder(cx);
+        if ((await this.pollRequest(cx)) || moved) cx.notify();
+        await this.instructCoordinators();
+      });
+      poll(cx);
+      cx.timer.every(POLL_MS, poll);
+    }
+    if (!this.folder && !this.follow) return;
 
     cx.spawn(async (cx) => {
       await this.reload();
       cx.notify();
     });
-    // Folder watch: reload as soon as something under .specd or the shown document's folder changes.
-    cx.spawn(async (cx) => {
-      for (;;) {
-        try {
-          await watchFolder(this.watchDir());
-        } catch {
-          return; // the watch was refused (too many folders): the timer below keeps the view fresh
-        }
-        if (await this.reload()) cx.notify();
-      }
-    });
+    this.startWatch(cx);
     cx.timer.every(POLL_MS, (cx) => {
+      this.syncFolder(cx);
       cx.spawn(async (cx) => {
         if (await this.reload()) cx.notify();
       });
@@ -130,6 +162,86 @@ export default class Specd extends View {
     });
   }
 
+  // Folder watch: reload as soon as something under .specd or the shown document's folder changes.
+  // A new watch (generation) starts when the folder changes; the old one ends when it next fires.
+  startWatch(cx) {
+    const gen = (this.watchGen = (this.watchGen ?? 0) + 1);
+    const dir = this.watchDir();
+    if (!dir) return;
+    cx.spawn(async (cx) => {
+      while (gen === this.watchGen) {
+        try {
+          await watchFolder(this.watchDir());
+        } catch {
+          return; // the watch was refused (too many folders): the timer keeps the view fresh
+        }
+        if (gen !== this.watchGen) return;
+        if (await this.reload()) cx.notify();
+      }
+    });
+  }
+
+  // Panel copy: take the focused space's folder while at the list. With a spec, the New spec form
+  // or the Adopt form open the folder stays until Back or Cancel. True when the folder changed.
+  syncFolder(cx) {
+    if (!this.follow || this.zoom || this.selected != null || this.creating || this.adopting) return false;
+    const next = folderFor({ prop: props()?.folder, focused: focused(), spaces: spaces() });
+    if (next === this.folder || (next == null && this.folder)) return false; // focus on a pane with no folder keeps the last one
+    this.folder = next;
+    this.specs = [];
+    this.errors = [];
+    this.found = [];
+    this.listKey = null;
+    this.startWatch(cx);
+    cx.spawn(async (cx) => { if (await this.reload()) cx.notify(); });
+    return true;
+  }
+
+  // Tab copy in the `specd` layout: write the request, show and select the panel's specd child,
+  // then close this tab. The focused tab is only this one a moment after init, so it is read then.
+  handOff(cx) {
+    this.handedOff = true;
+    setShared("specd.request", requestFor(commandOf(props()), props(), Date.now()));
+    run("layout.show", { id: "panel" });
+    run("layout.select", { stack: "panel-body", child: "specd" });
+    cx.spawn(async (cx) => {
+      await cx.sleep(300);
+      const tab = tabHost(panes(), focused()?.tab);
+      if (tab) run("tab.close", { id: tab });
+    });
+  }
+
+  // Panel copy: a coordinator that started since the last look gets the coordinator instructions
+  // (once: io/agents.js labels it). One look at a time; a failure waits for the next poll.
+  async instructCoordinators() {
+    if (this.instructing) return 0;
+    this.instructing = true;
+    try {
+      return await instructCoordinators();
+    } catch {
+      return 0;
+    } finally {
+      this.instructing = false;
+    }
+  }
+
+  // Panel copy: act on a fresh request from a tab copy. True when one was taken.
+  async pollRequest(cx) {
+    const r = takeRequest(shared("specd.request"), this.lastReq, Date.now());
+    if (!r) return false;
+    this.lastReq = r.at;
+    this.settingsPage = false;
+    this.creating = null;
+    this.adopting = null;
+    this.newError = null;
+    this.adoptError = null;
+    if (r.cmd === "open") {
+      if (this.folder) await this.back();
+      else { this.selected = null; this.spec = null; }
+    } else await this.command(r.cmd, cx);
+    return true;
+  }
+
   // Draw the shown document's diagrams (one at a time). Called from init's tasks, timers and
   // handlers only, never from render().
   renderDiagrams(cx) {
@@ -146,8 +258,107 @@ export default class Specd extends View {
 
   saveDiagramSettings(cx) {
     this.diagrams.update({ mmdc: this.mmdcInput.value(), puppeteer: this.puppeteerInput.value() });
-    this.settingsOpen = false;
+    this.settingsSaved = true;
     this.renderDiagrams(cx);
+    cx.notify();
+  }
+
+  openSettings(cx) {
+    this.settingsPage = true;
+    this.settingsSaved = false;
+    this.mmdcInput.set_value(this.diagrams.settings.mmdc);
+    this.puppeteerInput.set_value(this.diagrams.settings.puppeteer);
+    this.loadAgents(cx);
+    cx.notify();
+  }
+
+  // Fill the Agents editors from storage and the folder's config.json. Setting a value fires
+  // "change", so agentLoading keeps that from being taken as typing.
+  loadAgents(cx) {
+    cx.spawn(async (cx) => {
+      this.agentLoading = true;
+      try {
+        let text = null;
+        try { text = this.folder ? await folderConfigText(this.folder) : null; } catch { /* unreadable: treated as none */ }
+        let config = null;
+        try { config = JSON.parse(text); } catch { /* none or broken */ }
+        this.agentCfg = text;
+        let stored = null;
+        try { stored = localStorage.getItem(INSTRUCTIONS_KEY); } catch { /* storage unavailable */ }
+        for (const role of Object.keys(this.agentInputs)) {
+          this.agentInputs[role].user.set_value(parseUserInstructions(stored, role) ?? "");
+          this.agentInputs[role].folder.set_value(folderInstructions(config, role) ?? "");
+          this.agentStatus[role] = { error: null, saved: false };
+        }
+      } finally {
+        this.agentLoading = false;
+      }
+      cx.notify();
+    });
+  }
+
+  // Typing in an Agents editor: save 600ms after it stops.
+  agentTyped(role, scope, cx) {
+    if (this.agentLoading) return;
+    const key = `${role}:${scope}`;
+    this.agentTimers[key]?.cancel?.();
+    this.agentStatus[role].saved = false;
+    this.agentTimers[key] = cx.timer?.after?.(600, (cx) => this.saveAgent(role, scope, cx));
+  }
+
+  // Keep one editor's text: the user default in localStorage, the folder override in config.json
+  // (emptied by typing = the key goes, like Reset). A failure leaves the typed text and says why.
+  async saveAgent(role, scope, cx) {
+    const status = this.agentStatus[role];
+    const text = this.agentInputs[role][scope].value();
+    try {
+      if (scope === "user") saveUserInstructions(role, text);
+      else if (!this.folder) throw new Error("no folder is open.");
+      else this.agentCfg = await saveFolderInstructions(this.folder, role, text === "" ? undefined : text, this.agentCfg);
+      status.error = null;
+      status.saved = true;
+    } catch (e) {
+      status.error = `Not saved: ${e?.message ?? e}`;
+      status.saved = false;
+    }
+    cx.notify();
+  }
+
+  // Write "" for this folder: no instructions here, whatever the default says.
+  async noneForFolder(role, cx) {
+    await this.setFolderKey(role, "", cx);
+  }
+
+  // Remove this folder's key so the default applies again.
+  async resetFolder(role, cx) {
+    await this.setFolderKey(role, undefined, cx);
+  }
+
+  async setFolderKey(role, value, cx) {
+    const status = this.agentStatus[role];
+    try {
+      if (!this.folder) throw new Error("no folder is open.");
+      this.agentCfg = await saveFolderInstructions(this.folder, role, value, this.agentCfg);
+      this.agentLoading = true;
+      try { this.agentInputs[role].folder.set_value(""); } finally { this.agentLoading = false; }
+      status.error = null;
+      status.saved = true;
+    } catch (e) {
+      status.error = `Not saved: ${e?.message ?? e}`;
+      status.saved = false;
+    }
+    cx.notify();
+  }
+
+  // What applies here for a role, from what is saved now (config text as this page holds it).
+  agentApplies(role) {
+    let config = null;
+    try { config = JSON.parse(this.agentCfg); } catch { /* none */ }
+    return appliesNote(role, resolveInstructions({ user: userInstructions(role), folder: folderInstructions(config, role) }));
+  }
+
+  closeSettings(cx) {
+    this.settingsPage = false;
     cx.notify();
   }
 
@@ -157,7 +368,7 @@ export default class Specd extends View {
 
   // Reads the folder again; true when something changed (so the caller notifies).
   async reload() {
-    if (this.busy || this.saving) return false;
+    if (this.busy || this.saving || !this.folder) return false;
     this.busy = true;
     try {
       let changed = false;
@@ -555,10 +766,16 @@ export default class Specd extends View {
     return mode === "plan" ? state : skipPlan(state, { asPlan: mode === "spec" });
   }
 
+  // The worker instructions that apply now: the folder's override, else the user's default.
+  workerInstructions(config) {
+    return resolveInstructions({ user: userInstructions("worker"), folder: folderInstructions(config, "worker") });
+  }
+
   async listRows(target, r) {
     const { adapter } = await adapterFor(this.folder, target);
     const config = await folderConfig(this.folder);
-    return { adapter, rows: dispatchRows({ tasks: { items: r.items }, state: target, adapter, config, folder: this.folder, planText: r.planText ?? "", docs: r.docs, workerModel: await workerModel() }) };
+    const instructions = this.workerInstructions(config);
+    return { adapter, instructions, rows: dispatchRows({ tasks: { items: r.items }, state: target, adapter, config, folder: this.folder, planText: r.planText ?? "", docs: r.docs, workerModel: await workerModel(), instructions: instructions.text }) };
   }
 
   // Preview: the list from manifest.json, worked out again (one model call) when there is none yet,
@@ -583,9 +800,9 @@ export default class Specd extends View {
         if (r.errors) {
           this.dispatching = { mode, errors: r.errors, warnings: r.warnings ?? [], legacy: Boolean(r.legacy) };
         } else {
-          const { adapter, rows } = await this.listRows(target, r);
+          const { adapter, rows, instructions } = await this.listRows(target, r);
           this.dispatching = {
-            mode, target, adapter, rows, errors: [], warnings: r.warnings ?? [], legacy: Boolean(r.legacy), changed: r.changed, done: r.done, review,
+            mode, target, adapter, rows, instructions, planned: r, errors: [], warnings: r.warnings ?? [], legacy: Boolean(r.legacy), changed: r.changed, done: r.done, review,
             parentMode: await parentMode(this.folder, state), summary: dispatchSummary(rows, state.dispatch ?? {}),
           };
           this.refreshPreviews();
@@ -608,18 +825,27 @@ export default class Specd extends View {
   // What is dispatched is the list on screen: when a document changed since it was made, the list is
   // worked out again and, if it differs, shown instead of dispatched. True when it is still good.
   async stillCurrent(d) {
-    if (d.legacy) return true;
-    d.checking = true;
-    const r = await loadPlanned(this.folder, d.target, { llm: this.llm });
-    d.checking = false;
-    if (r.errors) throw new Error(`Couldn't check the plan again: ${r.errors.join(" ")}`);
-    if (!r.derived) return true;
+    const now = this.workerInstructions(await folderConfig(this.folder));
+    const instructionsChanged = now.text !== d.instructions?.text || now.from !== d.instructions?.from;
+    let r = d.planned;
+    let derived = false;
+    if (!d.legacy) {
+      d.checking = true;
+      const fresh = await loadPlanned(this.folder, d.target, { llm: this.llm });
+      d.checking = false;
+      if (fresh.errors) throw new Error(`Couldn't check the plan again: ${fresh.errors.join(" ")}`);
+      if (fresh.derived) { r = fresh; derived = true; }
+    }
+    if (!derived && !instructionsChanged) return true;
     const before = d.rows.map((row) => row.item);
-    const { rows } = await this.listRows(d.target, r);
+    const { rows, instructions } = await this.listRows(d.target, r);
     d.rows = rows; // same work: the prompts carry the new text
-    d.done = r.done;
-    if (sameList(before, r.items)) return true;
-    d.changed = `${r.changed ?? "The documents changed, so the list was worked out again"}. Check it, then confirm again.`;
+    d.instructions = instructions;
+    d.planned = r;
+    if (derived) d.done = r.done;
+    if (!instructionsChanged && sameList(before, r.items)) return true;
+    d.changed = instructionsChanged ? "Instructions changed. Check the list, then confirm again."
+      : `${r.changed ?? "The documents changed, so the list was worked out again"}. Check it, then confirm again.`;
     d.summary = dispatchSummary(rows, this.spec.state.dispatch ?? {});
     return false;
   }
@@ -864,38 +1090,50 @@ export default class Specd extends View {
     else if (c === "new") {
       this.creating = { adapter: "agent-skills", folder: this.folder };
       await this.fillModels();
-    } else if (c === "adopt") {
+    } else if (c === "settings") this.openSettings(cx);
+    else if (c === "adopt") {
       this.adopting = { spec: null, plan: null, tasks: null };
       this.adoptInput.set_value("");
     }
   }
 
+  // The width rule every view reads: the layout now, and the hook that keeps viewW current.
+  fit() { return { layout: layoutFor(this.viewW), onViewSize: (w, cx) => { if (Math.abs(w - this.viewW) > 2) { this.viewW = w; cx.notify(); } } }; }
+
   render(_cx) {
     const t = theme();
+    if (this.handedOff) return div().size_full().p(16).bg(t.background).text_color(t.muted ?? t.foreground).child("specd opens in the panel");
     if (this.zoom) return zoomView({ t, pic: this.zoom, onClose: () => closeOverlay(props().overlay) });
     if (!this.folder) return div().size_full().p(16).bg(t.background).text_color(t.foreground).child("No folder: focus a terminal first");
+    if (this.settingsPage) {
+      return div().size_full().bg(t.background).text_color(t.foreground).child(
+        settingsView({ t, mmdcInput: this.mmdcInput, puppeteerInput: this.puppeteerInput, saved: this.settingsSaved,
+          agents: ["coordinator", "worker"].map((role) => ({ role, ...this.agentInputs[role], ...this.agentStatus[role], applies: this.agentApplies(role) })),
+          onNone: (role, cx) => this.noneForFolder(role, cx), onReset: (role, cx) => this.resetFolder(role, cx),
+          onSave: (cx) => this.saveDiagramSettings(cx), onBack: (cx) => this.closeSettings(cx), ...this.fit() }));
+    }
     if (this.creating) {
       return div().size_full().bg(t.background).text_color(t.foreground).child(
         newView({ t, form: this.creating, inputs: this.newInputs, error: this.newError, busy: this.newBusy,
           onChangeFolder: (cx) => this.changeNewFolder(cx), onOpenUsed: (id, cx) => this.openUsed(id, cx),
-          onStart: (cx) => this.startNew(cx), onCancel: (cx) => { this.creating = null; this.newError = null; cx.notify(); } }));
+          onStart: (cx) => this.startNew(cx), onCancel: (cx) => { this.creating = null; this.newError = null; cx.notify(); }, ...this.fit() }));
     }
     if (this.adopting) {
       return div().size_full().bg(t.background).text_color(t.foreground).child(
         adoptView({ t, form: this.adopting, input: this.adoptInput, error: this.adoptError,
           onPick: (k, cx) => this.pickAdopt(k, cx), onClear: (k, cx) => this.clearAdopt(k, cx),
-          onSubmit: (cx) => this.submitAdopt(cx), onCancel: (cx) => { this.adopting = null; this.adoptError = null; cx.notify(); } }));
+          onSubmit: (cx) => this.submitAdopt(cx), onCancel: (cx) => { this.adopting = null; this.adoptError = null; cx.notify(); }, ...this.fit() }));
     }
     if (this.selected == null) {
       return div().size_full().bg(t.background).text_color(t.foreground).child(
-        list({ t, specs: this.specs, errors: this.errors, found: this.found, onFoundAdopt: (f, cx) => this.adoptFound(f, cx), onFoundDismiss: (f, cx) => this.dismissFound(f, cx), onAdopt: (cx) => this.startAdopt(cx), onNew: (cx) => this.startNewForm(cx), onOpen: (id, cx) => cx.spawn(async (cx) => { await this.open(id); cx.notify(); }) }));
+        list({ t, specs: this.specs, errors: this.errors, found: this.found, onFoundAdopt: (f, cx) => this.adoptFound(f, cx), onFoundDismiss: (f, cx) => this.dismissFound(f, cx), onSettings: (cx) => this.openSettings(cx), onAdopt: (cx) => this.startAdopt(cx), onNew: (cx) => this.startNewForm(cx), onOpen: (id, cx) => cx.spawn(async (cx) => { await this.open(id); cx.notify(); }), ...this.fit() }));
     }
     if (this.dispatching && this.spec) {
       return div().size_full().bg(t.background).text_color(t.foreground).child(
         dispatchView({ t, d: this.dispatching, created: this.spec.state.dispatch?.created, noteInput: this.noteInput,
           onConfirm: (cx) => this.confirmDispatch(cx), onToggle: (cx) => this.toggleDispatchReview(cx),
           owner: this.ownerPick ? this.ownerProps("plan") : null, onSendToPlan: (cx) => this.sendErrorsToPlan(cx), onRetry: (cx) => this.openDispatch(cx, { force: true }),
-          onAskAgain: (cx) => this.askAgain(cx), onClose: (cx) => { this.dispatching = null; cx.notify(); } }));
+          onAskAgain: (cx) => this.askAgain(cx), onClose: (cx) => { this.dispatching = null; cx.notify(); }, ...this.fit() }));
     }
     if (!this.spec) {
       return div().size_full().p(16).bg(t.background).text_color(t.muted).child(this.error ?? "Loading…");
@@ -903,7 +1141,7 @@ export default class Specd extends View {
     if (this.spec.state.phase === "build") {
       return div().size_full().bg(t.background).text_color(t.foreground).child(
         buildView({ t, id: this.spec.state.id, build: this.build, copied: this.copied, onCopy: (r, cx) => this.copyRef(r, cx),
-          onBack: (cx) => cx.spawn(async (cx) => { await this.back(); cx.notify(); }) }));
+          onBack: (cx) => cx.spawn(async (cx) => { await this.back(); cx.notify(); }), ...this.fit() }));
     }
     return div().size_full().bg(t.background).text_color(t.foreground).child(
       documentView({ t, spec: this.spec, doc: this.spec.doc, pieces: this.pieces, scroll: this.scroll, error: this.error,
@@ -914,10 +1152,11 @@ export default class Specd extends View {
           owner: this.spec.state.phase === "spec" || this.spec.state.phase === "plan" ? this.ownerProps() : null, approveBlock: approveBlock(this.spec.state), approving: this.approving, approveLabel: this.spec.state.phase === "plan" ? "Approve plan" : "Approve spec", onApprove: this.spec.state.phase === "spec" || this.spec.state.phase === "plan" ? (cx) => this.approve(cx) : null,
           onSkip: this.spec.state.phase === "spec" ? (mode, cx) => this.skip(mode, cx) : null,
           planCheck: this.spec.state.phase === "plan" && this.spec.doc != null ? planNote(this.spec.doc, this.spec.state.paths.spec) : null, onJump: (i, cx) => this.jump(i, cx) },
-        diagrams: { store: this.diagrams, availW: this.docW - 48, onOpen: (p, cx) => this.openZoom(p, cx),
+        layout: layoutFor(this.viewW), onViewSize: (w, cx) => { if (Math.abs(w - this.viewW) > 2) { this.viewW = w; cx.notify(); } },
+        diagrams: { store: this.diagrams, availW: this.docW - (layoutFor(this.viewW) === "narrow" ? 24 : 48), onOpen: (p, cx) => this.openZoom(p, cx),
           onSize: (w, cx) => { if (Math.abs(w - this.docW) > 4) { this.docW = w; cx.notify(); } },
-          settings: { open: this.settingsOpen, onOpenChange: (o, cx) => { this.settingsOpen = o; cx.notify(); },
-            mmdcInput: this.mmdcInput, puppeteerInput: this.puppeteerInput, onSave: (cx) => this.saveDiagramSettings(cx) } },
+        },
+        onSettings: (cx) => this.openSettings(cx),
         onBack: (cx) => cx.spawn(async (cx) => { await this.back(); cx.notify(); }) }));
   }
 }
