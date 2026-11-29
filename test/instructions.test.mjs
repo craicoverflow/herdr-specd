@@ -11,7 +11,7 @@ const block = () => planInstructions({ id: "PROJ-1-login", specPath: paths.spec,
 
 test("plan prompt: only the location, no format override", () => {
   const b = block();
-  assert.equal(b, "Plan the spec at specs/PROJ-1-login-spec.md.\nSave the plan to plans/PROJ-1-login-plan.md and the task list to plans/PROJ-1-login-tasks.md.");
+  assert.equal(b, "Plan the spec at specs/PROJ-1-login-spec.md.\nWrite the plan and the tasks file, and nothing else. Then stop. Don't create any Herdr tasks until you're told the plan is approved.\nSave the plan to plans/PROJ-1-login-plan.md and the task list to plans/PROJ-1-login-tasks.md.");
   assert.doesNotMatch(b, /Source spec|## Task N|"tasks": 1|Do not create/);
 });
 
