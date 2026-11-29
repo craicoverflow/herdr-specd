@@ -1,38 +1,77 @@
 # specd
 
-A [Herdr](https://herdr.dev) mod for spec-driven development, and a layout that puts it beside your
-agent. Review an agent's spec and plan like a pull request (rendered markdown, mermaid diagrams,
-inline comments), then dispatch the plan's tasks to [Shepherdr](https://herdr.dev) workers in git
-worktrees.
+One spec-driven workflow for agents in [Herdr](https://herdr.dev): a set of skills that take an idea
+to a spec, a plan and Herdr tasks, and a Herdr mod that lets you review the spec and plan like a
+pull request and watch the tasks build.
 
-- **specd** is the mod: a spec list, a review view, a dispatch preview.
+- **The skills** (`skills/`) are the workflow. They work in Claude Code, Codex and Cursor.
+- **The `specd` mod** is the panel: a spec list, a review view, live task status.
 - **The `specd` layout** is Shepherdr's task layout with specd in the right panel in place of
   Artifacts, and agents opening in Terminal instead of Chat.
 
 ![The specd layout: your agent on the left, a spec under review on the right](docs/screenshots/layout-hero.png)
 
+## The workflow
+
+| Step | Skill | What it does |
+|---|---|---|
+| 1 | `specd-interview` | The front door. Asks one question at a time until the intent is clear, then writes the spec. Skip it when you already know what you want. |
+| 1 | `specd-spec` | Writes the spec file. `specd-interview` ends here; you can also start here. |
+| 2 | `specd-plan` | Writes the plan and the tasks file, then creates the Herdr tasks with `herdr-task add --after` and writes each task ID back into the tasks file. |
+| 3 | `specd-build` | What each worker follows: thin slices, tests first, commit often, then `herdr-task ready`. A worker never merges. |
+| 3 | `specd-review` | A short self-check at the end of `specd-build`: acceptance criteria met, nothing out of scope, tests pass. No second agent; the PR bot does the heavy review. |
+
+You run `specd-interview` or `specd-spec`, review the spec in the panel, then run `specd-plan`.
+Workers started from the plan's tasks run `specd-build`. Invoke a skill by its name: `/specd-spec` in
+Claude Code and Cursor, `$specd-spec` in Codex.
+
+### The fixed layout
+
+specd reads one file layout and nothing else. The name is `<JIRA-ID>-<brief-description>`, without
+the Jira prefix when there is none:
+
+```text
+specs/HS2-18-clean-home-guides-spec.md
+plans/HS2-18-clean-home-guides-plan.md
+plans/HS2-18-clean-home-guides-tasks.md
+```
+
+Every file has Obsidian frontmatter (`type`, `jira`, `title`, `status`, `created`) and links to its
+neighbours with `[[wikilinks]]`. After the tasks are created, `herdr-task` owns their status; the
+tasks file keeps titles, `--after` edges, acceptance criteria and the Herdr task ID, and specd shows
+live status from Herdr, never from the file. [`examples/checkout`](examples/checkout) is a complete
+set.
+
 ## Quick start
 
 ```sh
 git clone https://github.com/craicoverflow/herdr-specd && cd herdr-specd
-sh scripts/link.sh                                     # install the mod and the layout
+sh scripts/link.sh                                     # install the mod, the layout and the skills
 herdr-app do layout.switch '{"name":"specd"}'          # switch to the specd layout
 ```
 
-`link.sh` also symlinks each `skills/*/` into `~/.claude/skills` and `~/.codex/skills`. To get the
-skills as a Claude Code plugin instead:
+`link.sh` copies the mod and layout into `~/.config/herdr-app` and symlinks each `skills/*/` into
+`~/.claude/skills` (read by Claude Code and Cursor) and `~/.codex/skills` (Codex). The symlinks
+point into your clone, so editing a skill there changes it everywhere. A real folder with the same
+name is never overwritten: it is reported and `link.sh` exits 1 after doing the rest.
+
+**As a Claude Code plugin instead** (skills only: no mod, no layout):
 
 ```sh
-/plugin install herdr-specd --marketplace craicoverflow/herdr-specd
+claude plugin marketplace add craicoverflow/herdr-specd
+claude plugin install herdr-specd@herdr-specd
 ```
 
-Then pick specd from the panel icons at the top right and click **New spec…** or **Adopt spec…**.
-Step by step, with what you should see: [Install guide](docs/guides/install.md).
+or `/plugin marketplace add …` and `/plugin install …` inside Claude Code. Use one install method,
+not both.
+
+Then pick specd from the panel icons at the top right and click **New spec…**. Step by step, with
+what you should see: [Install guide](docs/guides/install.md).
 
 ## The main flows
 
-**The specd panel.** Your specs, their phase, pending comments and task counts. **Found** lists
-specs written by hand, for one-click adoption.
+**The specd panel.** Your specs (every `specs/*-spec.md`), their phase, pending comments and task
+counts.
 
 ![The specd panel's spec list](docs/screenshots/specd-panel-list.png)
 
@@ -42,9 +81,8 @@ spec](docs/guides/review.md).
 
 ![A spec under review in the panel](docs/screenshots/review-510px.png)
 
-**Dispatch preview.** Approving the plan shows every `herdr-task` command, and the worker
-instructions that lead each prompt, before anything runs. **Confirm** creates the tasks. Guide:
-[Dispatch the plan](docs/guides/dispatch.md).
+**Dispatch.** Tasks come from the plan, one worktree each. Guide: [Dispatch the
+plan](docs/guides/dispatch.md).
 
 ![Dispatch preview with worker instructions](docs/screenshots/dispatch-preview-instructions.png)
 
@@ -57,46 +95,39 @@ override per folder. Guide: [Agent instructions](docs/guides/agents.md).
 
 ![Agent header with the Chat and Terminal switch](docs/screenshots/terminal-header.png)
 
-## What it does
+## What the mod does
 
-- **Spec units.** A spec has an ID (a Jira key such as `PROJ-123`, a slug, or `003-name`). New
-  specs live in `specs/<ID>/spec.md`, `plan.md`, `todo.md`; adopted ones stay where they are, in
-  whatever format they have. specd's own state is in `.specd/specs/<ID>/`.
 - **Review like a PR.** Every round is kept: the next round marks `NEW` and `CHANGED` sections and
   shows whether last round's comments are anchored, moved or outdated.
 
   ![Round 2 with NEW marks and a sequence diagram](docs/screenshots/round-2.png)
 - **Diagrams.** Mermaid fences render as pictures (click one to open it full size).
-- **Phases and dispatch.** Approving the spec starts the plan agent with its native command
-  (`/agent-skills:plan`), told only where to save. Approving the plan works out the task list from
-  the spec, plan and task list, whatever their format (one model call, cached until a file changes),
-  and shows every `herdr-task` command before anything runs. **Confirm** creates the Shepherdr tasks
-  in dependency order, one worktree per task, across repos. A spec that is already a plan (an RFC, a
-  plan-mode document) or a small ticket can skip the plan phase.
-- **Found specs.** Specs written by hand (`SPEC.md`, `SPEC-<id>.md`, `docs/SPEC.md`,
-  `spec/<id>.md`, `specs/<id>/spec.md`, `rfcs/<id>.md`, ticket files such as `PROJ-123.md`) show
-  under "Found" for one-click adoption.
+- **Phases.** A spec goes `spec → plan → build → done`. Approving the spec starts the plan agent with
+  `/specd-plan`. Workers get `specd-build` in their first message.
+- **Live task status.** The Build view lists each task with Shepherdr's state, polled every 10 s
+  while the window is visible.
 
 The round-2 picture was taken when specd still opened as a tab; the review works the same in the panel.
 
 Outside the `specd` layout specd still works: it opens as a tab. Palette (`⌘⇧P`): **specd: Open**,
-**specd: New spec**, **specd: Adopt spec**. The folder is the focused terminal's working directory.
+**specd: New spec**. The folder is the focused terminal's working directory.
 
 ## Requirements
 
 - Herdr with Shepherdr (`herdr-task` on `PATH`). Written against Shepherdr 3.1.3.
-- [agent-skills](https://github.com/addyosmani/agent-skills) for Claude Code (checked with 0.6.18),
-  for the default adapter.
+- One of Claude Code, Codex or Cursor to run the skills. The mod starts its own agents with Claude
+  Code (`claude` on `PATH`).
 - `mmdc` (mermaid-cli) for diagrams. Optional: without it diagrams show as source. Setup (reusing
   your Chrome, no 150 MB download) is in [Troubleshooting](docs/guides/troubleshooting.md#diagrams-show-as-source-mmdc-missing).
 
 ## What it runs and reads
 
 specd runs `herdr-task` (Shepherdr), `hc` (to message agents) and `mmdc`; it reads and writes
-`specs/` and `.specd/` in the folder you open it in, and reads Claude Code's session transcript
-(read only) to see whether the plan agent is in auto mode. It makes no network requests of its own.
-Installing copies files into `~/.config/herdr-app/` (`layouts/specd.*`, `mods/specd`) and nothing
-else; `sh scripts/link.sh --remove` takes them out again.
+`specs/`, `plans/` and `.specd/` in the folder you open it in, and reads Claude Code's session
+transcript (read only) to see whether the plan agent is in auto mode. It makes no network requests
+of its own. `link.sh` writes into `~/.config/herdr-app/` (`layouts/specd.*`, `mods/specd`,
+`mods/pane-specd`) and the specd skill symlinks in `~/.claude/skills` and `~/.codex/skills`, and
+nothing else; `sh scripts/link.sh --remove` takes exactly those out again.
 
 ## Guides
 
@@ -110,39 +141,36 @@ else; `sh scripts/link.sh --remove` takes them out again.
 ## Try it on the example
 
 [`examples/checkout`](examples/checkout) is a two-repo folder (`api/`, `web/`) with one spec,
-`SHOP-42` (saved carts): a spec with two mermaid diagrams, a plan, and a `tasks.json` (the format
-older specd versions wrote, still read as it is) with tasks and checkpoints across both repos.
+`SHOP-42-saved-carts` (saved carts): `specs/SHOP-42-saved-carts-spec.md` with two mermaid diagrams,
+and its plan and tasks under `plans/`.
 
 ```sh
 cp -R herdr-specd/examples/checkout ~/checkout-demo && cd ~/checkout-demo
-for r in api web; do mkdir -p $r && git -C $r init -q && git -C $r commit -q --allow-empty -m init; done
+for r in api web; do
+  mkdir -p $r && git -C $r init -q && git -C $r commit -q --allow-empty -m init
+done
 ```
 
-Open a terminal tab in `~/checkout-demo` (specd uses the focused terminal's folder), then run
-**specd: Open**: `SHOP-42` shows under Found. Click
-**Adopt**, comment on a few lines, and **Approve plan** to see the dispatch preview (nothing is
-created until you click **Confirm**).
-
-## Adapters
-
-One JSON file per spec framework, in `mods/specd/adapters/`: which paths, agent argv and prompt each
-phase uses. `agent-skills.json` is the only one shipped; add another JSON file next to it.
+(On a machine with no git identity, add `-c user.name=demo -c user.email=demo@example.com` before
+`commit`.) Open a terminal tab in `~/checkout-demo` (specd uses the focused terminal's folder), then
+run **specd: Open**: `SHOP-42-saved-carts` is in the list. Open it and comment on a few lines.
 
 ## Develop
 
 ```sh
 npm test          # node --test, no Herdr needed
 npm run check     # herdr-app check mods/specd
-npm run link      # copy layouts/ and mods/ into ~/.config/herdr-app
+npm run link      # same as sh scripts/link.sh
 ```
 
 Mod rule: never start async work from `render()`. The design is in
-[specs/specd-mvp-spec.md](specs/specd-mvp-spec.md) (specd was built with its own workflow);
+[specs/specd-mvp-spec.md](specs/specd-mvp-spec.md) and
+[specs/specd-layout-spec.md](specs/specd-layout-spec.md) (specd was built with its own workflow);
 [test/e2e.md](test/e2e.md) records what was checked by hand.
 
 ## Not done yet
 
-Jira integration, a second shipped adapter, multi-machine.
+Jira integration, multi-machine.
 
 ## License
 

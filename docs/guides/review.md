@@ -1,6 +1,6 @@
 # Review a spec
 
-Start a spec (or adopt one you already have), review it round by round like a pull request, and
+Start a spec, review it round by round like a pull request, and
 approve it. Everything happens in the specd panel on the right of the `specd` layout, next to the
 agent's terminal. Not in the layout yet? See [install.md](install.md).
 
@@ -17,25 +17,26 @@ is focused. The folder is that terminal's working directory.
 Open the command palette (`⌘⇧P`) and run **specd: Open**.
 
 You see the **Specs** list in the right panel, beside the agent's terminal. It shows each spec's ID,
-title, phase, pending comments and tasks, and the **New spec…** and **Adopt spec…** buttons. If the
+title, phase, pending comments and tasks, and the **New spec…** button. If the
 folder has no specs yet it says "No specs in this folder yet."
 
 ![The specd panel list](../screenshots/specd-panel-list.png)
 
 In any other layout, **specd: Open** opens specd as a tab instead.
 
-## 2. Start a new spec, or adopt one
+## 2. Start a new spec
 
-**New spec** ○: click **New spec…** (or run **specd: New spec**). Fill in the **ID** (a Jira key such
-as `PROJ-123`, a slug, or `003-name`), **What to build**, and optionally **Model** and **Effort**,
-then click **Start**. An agent starts in a new tab and writes `specs/<ID>/spec.md`. When the file
-appears, the spec moves to review on its own.
+**New spec** ○: click **New spec…** (or run **specd: New spec**). Fill in the **ID** (the spec's
+name, `<JIRA-ID>-<brief-description>` such as `PROJ-123-saved-carts`, or just `saved-carts` when
+there is no Jira ID), **What to build**, and optionally **Model** and
+**Effort**, then click **Start**. An agent starts in a new tab and runs the `specd-spec` skill, which
+writes `specs/<ID>-spec.md`. When the file appears, the spec moves to review
+on its own.
 
-**Adopt a spec you already have** ✔ (the list and review views; the adopt form itself ○): click
-**Adopt spec…** (or run **specd: Adopt spec**), click **Choose…** for the spec file (the plan and task
-list are optional) and click **Adopt**. The files stay where they are, in whatever format; specd only
-records their paths. Specs it finds by name (`SPEC.md`, `rfcs/<id>.md`, …) are listed under **Found**
-with **Adopt** and **Dismiss** buttons.
+You can also write the spec yourself in your own agent: run `specd-interview` (it asks questions,
+then writes the spec) or `specd-spec` (it writes straight away). Either way the file goes in
+`specs/` and is named `…-spec.md`. specd lists every file in `specs/` that ends in `-spec.md`, and
+no other file.
 
 ## 3. Open the spec to review it ✔
 

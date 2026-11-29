@@ -3,8 +3,8 @@
 By the end you have the `specd` mod and the `specd` layout installed, specd showing in the right
 panel beside your agent, and you know how to go back or remove it.
 
-You need Herdr with Shepherdr (`herdr-task` on `PATH`) and `git`. The full list is under
-[Requirements](../../README.md#requirements).
+You need Herdr with Shepherdr (`herdr-task` on `PATH`), `git`, and one of Claude Code, Codex or Cursor
+for the skills. The full list is under [Requirements](../../README.md#requirements).
 
 ## 1. Install
 
@@ -14,17 +14,36 @@ cd herdr-specd
 sh scripts/link.sh
 ```
 
-**Expected:** one `copied …` line per layout file and per mod folder, then a note about symlinks:
+**Expected:** one `copied …` line per layout file and per mod folder (`specd` and `pane-specd`), a
+note about symlinks, then one `linked …` line per skill and per skills folder (10 in all: five skills
+in `~/.claude/skills`, five in `~/.codex/skills`):
 
 ```text
 copied …/layouts/specd.json -> ~/.config/herdr-app/layouts/specd.json
 copied …/layouts/specd.svg -> ~/.config/herdr-app/layouts/specd.svg
+copied …/mods/pane-specd -> ~/.config/herdr-app/mods/pane-specd
 copied …/mods/specd -> ~/.config/herdr-app/mods/specd
 note: not symlinked, because Herdr doesn't hot-reload a symlinked mod; re-run 'npm run link' after edits
+linked ~/.claude/skills/specd-build -> …/skills/specd-build
+…
+linked ~/.codex/skills/specd-spec -> …/skills/specd-spec
 ```
 
 The script copies only into `layouts/` and `mods/` of `~/.config/herdr-app` (or `$HERDR_APP_HOME`)
-and never touches Herdr's own layouts, mods or templates.
+and never touches Herdr's own layouts, mods or templates. The skills are symlinks into your clone:
+`~/.claude/skills` is read by Claude Code and Cursor, `~/.codex/skills` by Codex, so the skills work
+from any folder. If a real folder named `specd-…` is already there, `link.sh` skips it, says so and
+exits 1 after finishing the rest.
+
+**Skills only, as a Claude Code plugin** (no mod, no layout; use this *or* `link.sh`'s skills, not both):
+
+```sh
+claude plugin marketplace add craicoverflow/herdr-specd
+claude plugin install herdr-specd@herdr-specd
+```
+
+**Expected:** `Successfully added marketplace: herdr-specd`, then `Successfully installed plugin:
+herdr-specd@herdr-specd`.
 
 Installing into a scratch home to try it out? Set `HERDR_APP_HOME` for `link.sh` only. `herdr-app do …`
 then needs a window running with that home, so for the live window leave it unset.
@@ -52,12 +71,12 @@ the top right (it is the one added after Files, Changes and Tasks). It shows the
 
 ![The specd layout: the agent on the left, a spec open in the right panel](../screenshots/layout-hero.png)
 
-The list, with `New spec…`, `Adopt spec…` and a Settings link:
+The list, with `New spec…` and a Settings link:
 
 ![The specd panel's spec list](../screenshots/specd-panel-list.png)
 
-From now on the command palette (`⌘⇧P`) commands **specd: Open**, **specd: New spec** and
-**specd: Adopt spec** focus this panel instead of opening a tab.
+From now on the command palette (`⌘⇧P`) commands **specd: Open** and **specd: New spec** focus this
+panel instead of opening a tab.
 
 ## 3. Check an agent opens in Terminal
 
@@ -94,7 +113,8 @@ sh scripts/link.sh --remove
 ```
 
 **Expected:** a `removed …` line for each of `layouts/specd.json`, `layouts/specd.svg`,
-`mods/specd` and `mods/pane-specd` that was there, and nothing else. Switch to another layout first
+`mods/specd` and `mods/pane-specd` that was there, and for each skill symlink that points into this
+clone, and nothing else. Switch to another layout first
 (step 4) if the `specd` layout is showing.
 
 ## Next
