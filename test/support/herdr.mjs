@@ -60,7 +60,8 @@ export const layout = () => {
   return { id: "root", type: "row", children: [{ id: "panel-body", type: "stack", children: [{ id: "files", type: "block" }] }] };
 };
 export const resetShared = () => { state.shared = {}; };
-export const spaces = () => state.spaces ?? [{ id: "space-1", tabs: state.tabs }];
+// Explicit spaces list the tabs `tab.new` made in their first space, as Herdr does.
+export const spaces = () => state.spaces?.map((sp, i) => (i === 0 ? { ...sp, tabs: [...(sp.tabs ?? []), ...state.tabs] } : sp)) ?? [{ id: "space-1", tabs: state.tabs }];
 export const setSpaces = (v) => { state.spaces = v; };
 export const setFocused = (v) => { state.focused = v; };
 export const panes = () => state.panes;

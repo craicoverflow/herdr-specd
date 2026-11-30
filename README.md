@@ -49,8 +49,14 @@ set.
 ```sh
 git clone https://github.com/craicoverflow/herdr-specd && cd herdr-specd
 sh scripts/link.sh                                     # install the mods, the layout and the skills
-herdr-app do layout.switch '{"name":"specd"}'          # switch to the specd layout
+herdr-app do layout.switch '{"name":"specd-herdr"}'    # plain Herdr + the specd panel (no Shepherdr needed)
 ```
+
+**Shepherdr is optional.** `specd-herdr` is Herdr's own layout with specd in the right panel (open it
+with **specd: Open**), so New space, tabs and settings are Herdr's. The `specd` layout (Shepherdr's task
+layout plus specd) needs Shepherdr's mods installed; switch to it only if you have them.
+Without Shepherdr, **Approve spec** starts its own plan agent (no Assistant needed), and **Approve plan**
+and the live Build view need `herdr-task`; without it Approve plan says so and changes nothing.
 
 `link.sh` copies the mods and layout into `~/.config/herdr-app` and symlinks each `skills/*/` into
 `~/.claude/skills` (read by Claude Code and Cursor) and `~/.codex/skills` (Codex). The symlinks
@@ -146,7 +152,8 @@ Outside the `specd` layout specd still works: it opens as a tab. Palette (`âŒ˜â‡
 
 ## Requirements
 
-- Herdr with Shepherdr (`herdr-task` on `PATH`). Written against Shepherdr 3.1.3.
+- Herdr. For the Build view and **Approve plan**, also Shepherdr's `herdr-task` on `PATH` (written
+  against Shepherdr 3.1.3); the `specd` layout needs Shepherdr's mods too. Spec and plan review work without it.
 - One of Claude Code, Codex or Cursor to run the skills. The mod starts its own agents with Claude
   Code (`claude` on `PATH`).
 - `mmdc` (mermaid-cli) for diagrams. Optional: without it diagrams show as source. Setup (reusing
@@ -154,10 +161,10 @@ Outside the `specd` layout specd still works: it opens as a tab. Palette (`âŒ˜â‡
 
 ## What it runs and reads
 
-specd runs `herdr-task` (Shepherdr), `hc` (to message agents) and `mmdc`; it reads and writes
+specd runs `herdr-task` (Shepherdr, when installed), `hc` (to message agents) and `mmdc`; it reads and writes
 `specs/`, `plans/` and `.specd/` in the folder you open it in, and reads Claude Code's session
 transcript (read only) to see whether the Assistant is in auto mode. It makes no network requests
-of its own. `link.sh` writes into `~/.config/herdr-app/` (`layouts/specd.*`, and `mods/specd`,
+of its own. `link.sh` writes into `~/.config/herdr-app/` (`layouts/specd.*`, `layouts/specd-herdr.json`, and `mods/specd`,
 `mods/pane-specd`, `mods/tabs-specd` and `mods/workspace-chrome-specd`) and the specd skill symlinks
 in `~/.claude/skills` and `~/.codex/skills`, and nothing else; `sh scripts/link.sh --remove` takes
 exactly those out again.

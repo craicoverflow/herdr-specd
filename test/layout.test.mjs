@@ -215,3 +215,16 @@ test("the specd row opens the specd overlay with the active space's folder", asy
   assert.equal(o.props.folder, "/x/b");
   assert.equal(o.props.settings, true);
 });
+
+test("specd-herdr: stock Herdr mods plus specd, no Shepherdr mod, and specd sits in panel-body", () => {
+  const std = JSON.parse(readFileSync(join(root, "layouts/specd-herdr.json"), "utf8"));
+  const all = [];
+  const walk = (n) => { all.push(n); (n.children ?? []).forEach(walk); };
+  walk(std);
+  const mods = new Set(all.map((n) => n.content?.mod).filter(Boolean));
+  const stock = new Set(["workspace-chrome", "spaces", "agents", "tabs", "pane", "files", "changes", "workspace-status", "specd"]);
+  assert.deepEqual([...mods].filter((m) => !stock.has(m)), [], "only stock mods and specd");
+  assert.ok(mods.has("specd"));
+  assert.equal(new Set(all.map((n) => n.id)).size, all.length, "ids are unique");
+  assert.equal(all.find((n) => n.id === "panel-body").children.at(-1).id, "specd");
+});

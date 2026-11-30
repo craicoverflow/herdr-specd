@@ -18,6 +18,14 @@ async function taskBin() {
   return (found = `${home()}/.local/bin/herdr-task`);
 }
 
+/** Is `herdr-task` (Shepherdr) installed: on PATH through the user's shell, or in ~/.local/bin. */
+export async function taskAvailable() {
+  try {
+    const r = await exec("/bin/sh", ["-c", 'command -v herdr-task >/dev/null 2>&1 || [ -x "$HOME/.local/bin/herdr-task" ]'], { timeout: 10000 });
+    return r.code === 0;
+  } catch { return false; }
+}
+
 /** Run a `herdr-task ...` argv (the first entry is the name) with no shell. Returns stdout; throws a message fit to show. */
 export async function runTask(argv) {
   const r = await exec(await taskBin(), argv.slice(1), { timeout: TIMEOUT });

@@ -393,14 +393,19 @@ test("agents settings: user default and folder override save, merge, reset", asy
     assert.deepEqual(JSON.parse(fs.readFileSync(cfgPath, "utf8")), { models: { worker: "opus" } });
     assert.equal(fol.value(), "");
     assert.equal(v.agentApplies("worker"), "Worker instructions: your default (8 chars)");
-    // a file changed on disk since the page read it is refused, and the typed text stays
+    // a file changed on disk since the page read it is merged into, not refused
     fs.writeFileSync(cfgPath, JSON.stringify({ models: { worker: "sonnet" } }));
     fol.set_value("Mine.");
     await step(v, () => { pending.push(v.saveAgent("worker", "folder", cx)); });
-    assert.match(v.agentStatus.worker.error, /changed on disk/);
-    assert.equal(fol.value(), "Mine.");
-    assert.deepEqual(JSON.parse(fs.readFileSync(cfgPath, "utf8")), { models: { worker: "sonnet" } });
-    // reopening reads the file again, then saving works
+    assert.equal(v.agentStatus.worker.error, null);
+    assert.deepEqual(JSON.parse(fs.readFileSync(cfgPath, "utf8")), { models: { worker: "sonnet" }, instructions: { worker: "Mine." } });
+    // closing right after typing keeps the pending override
+    fol.set_value("Typed then closed.");
+    v.agentTyped("worker", "folder", cx);
+    H.setProps({ overlay: "ov-flush" });
+    await v.closeSettings(cx);
+    assert.equal(JSON.parse(fs.readFileSync(cfgPath, "utf8")).instructions.worker, "Typed then closed.");
+    H.setProps({});
     await step(v, () => v.loadAgents(cx)); // reopening the overlay reads the file again
     fol.set_value("Mine.");
     await step(v, () => { pending.push(v.saveAgent("worker", "folder", cx)); });
@@ -556,22 +561,28 @@ test("several Assistants in the space: the picker, none preselected; picking one
   assert.deepEqual(sendsTo().map((s) => s.to), ["a2"]);
 });
 
-test("no Assistant anywhere: the manual route, nothing sent, no agent started", async (t) => {
+test("no Assistant anywhere (no Shepherdr): Approve spec starts a plan agent itself and records it as the plan owner", async (t) => {
   t.after(cleanup);
   const { dir, v } = await handoffSpec("handoff-none", []);
   await step(v, () => v.approve(cx));
-  assert.equal(sendsTo().length, 0);
-  assert.equal(runs("tab.new").length, 0);
-  assert.deepEqual([onDisk(dir).phase, onDisk(dir).owners.plan], ["plan", undefined]);
+  assert.equal(sendsTo().length, 0, "nothing sent to an Assistant");
+  const started = runs("tab.new");
+  assert.equal(started.length, 1, "one plan agent");
+  assert.equal(started[0].name, `${TICKET_ID} plan`);
+  assert.match(started[0].task, /specd-plan/);
+  assert.ok(started[0].task.includes(SPEC_FILE));
+  const s = onDisk(dir);
+  assert.deepEqual([s.phase, s.status], ["plan", "drafting"]);
+  assert.ok(s.owners.plan.terminal, "the new agent owns the plan");
+  assert.equal(v.noteError, null);
   await v.reload();
-  const w = v.waiting();
-  assert.match(w.title, /No Assistant/);
-  assert.match(w.manual, /specd-plan/);
   assert.doesNotThrow(() => v.render(cx));
-  // "Start a new agent" in a handoff picker never starts one: it takes the manual route.
-  const { v: v2 } = await handoffSpec("handoff-new-row", [assistant("a-far", "sp-far")]);
+  // "Start a new agent" in a handoff picker starts one too.
+  const { dir: dir2, v: v2 } = await handoffSpec("handoff-new-row", [assistant("a-far", "sp-far")]);
   await step(v2, () => v2.approve(cx));
+  assert.equal(runs("tab.new").length, 0, "the picker is open first");
   await step(v2, () => v2.startNewOwner(cx));
-  assert.deepEqual([sendsTo().length, runs("tab.new").length], [0, 0]);
+  assert.deepEqual([sendsTo().length, runs("tab.new").length], [0, 1]);
   assert.equal(v2.spec.state.phase, "plan");
+  assert.ok(onDisk(dir2).owners.plan.terminal);
 });

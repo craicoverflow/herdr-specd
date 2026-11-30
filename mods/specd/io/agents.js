@@ -36,13 +36,13 @@ export async function folderConfigText(folder) {
 
 /**
  * Set (a string) or remove (undefined) one role's instructions in the folder's config.json, keeping
- * every other key. `expected` is the text the page last read (null: no file); when the file has
- * changed since, nothing is written. Resolves to the text now on disk.
+ * every other key, merged into what is on disk now (the write itself is refused if the file changes
+ * mid-write). `_expected`, the text the page last read, is no longer used: a file edited by hand or
+ * by another tool since is merged into, not a reason to refuse. Resolves to the text now on disk.
  */
-export async function saveFolderInstructions(folder, role, value, expected) {
+export async function saveFolderInstructions(folder, role, value, _expected) {
   const path = `${folder}/.specd/config.json`;
   const current = await folderConfigText(folder);
-  if (expected !== undefined && expected !== current) throw new Error(".specd/config.json changed on disk since this page read it. Close and reopen Settings to see the new text.");
   const next = withFolderInstructions(current, role, value);
   await writeTextFile(path, next, current);
   return next;
