@@ -46,6 +46,20 @@ set.
 
 ## Quick start
 
+One command installs specd, or, when it is already installed, pulls the latest and installs that. Run
+it again whenever you want to update; it is safe to repeat.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/craicoverflow/herdr-specd/main/scripts/install.sh | bash
+```
+
+It clones to `~/.local/share/herdr-specd` (`SPECD_DIR` changes that), runs `link.sh` for the mods,
+layouts and skills, and switches Herdr to the `specd-herdr` layout (`SPECD_LAYOUT=none` leaves your
+layout alone). Run from a clone (`sh scripts/install.sh`) it updates that clone instead. If the clone
+has uncommitted changes it is not pulled, and the install uses what is there.
+
+By hand, the same steps:
+
 ```sh
 git clone https://github.com/craicoverflow/herdr-specd && cd herdr-specd
 sh scripts/link.sh                                     # install the mods, the layout and the skills
