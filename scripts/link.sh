@@ -5,7 +5,7 @@
 #                      (SKILLS_HOME_CLAUDE / SKILLS_HOME_CODEX override those two), so edits here apply
 #                      at once. A real (non-symlink) folder with the same name is never overwritten:
 #                      it is reported and the script exits 1 after finishing the rest.
-#   link.sh --remove   delete only what this repo installs: layouts/specd.json, layouts/specd.svg,
+#   link.sh --remove   delete only what this repo installs: layouts/specd.json, layouts/specd.svg, layouts/specd-herdr.json,
 #                      mods/specd, mods/pane-specd, mods/tabs-specd and mods/workspace-chrome-specd (if present), and skill symlinks that point into
 #                      this repo's skills/. Nothing else is touched.
 # A symlink is what we'd like (saves would hot-reload), but Herdr's watcher doesn't see changes made
@@ -17,7 +17,7 @@ home="${HERDR_APP_HOME:-$HOME/.config/herdr-app}"
 skill_targets=("${SKILLS_HOME_CLAUDE:-$HOME/.claude/skills}" "${SKILLS_HOME_CODEX:-$HOME/.codex/skills}")
 
 if [ "${1:-}" = "--remove" ]; then
-  for p in layouts/specd.json layouts/specd.svg mods/specd mods/pane-specd mods/tabs-specd mods/workspace-chrome-specd; do
+  for p in layouts/specd.json layouts/specd.svg layouts/specd-herdr.json mods/specd mods/pane-specd mods/tabs-specd mods/workspace-chrome-specd; do
     if [ -e "$home/$p" ] || [ -L "$home/$p" ]; then rm -rf "${home:?}/$p"; echo "removed $home/$p"; fi
   done
   for t in "${skill_targets[@]}"; do

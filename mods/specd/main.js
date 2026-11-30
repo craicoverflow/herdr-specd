@@ -25,7 +25,7 @@ import { zoomView } from "./ui/diagram.js";
 import { settingsView } from "./ui/settings.js";
 import { resolveInstructions, folderInstructions, parseUserInstructions, appliesNote } from "./core/agents.js";
 import { userInstructions, saveUserInstructions, INSTRUCTIONS_KEY } from "./io/settings.js";
-import { listTasks, loadTaskLines } from "./io/herdr-task.js";
+import { listTasks, loadTaskLines, taskAvailable } from "./io/herdr-task.js";
 import { buildView } from "./ui/build.js";
 import { buildGroups, repoFolders, shouldPoll, POLL_MS as BUILD_POLL_MS } from "./core/build.js";
 
@@ -151,6 +151,7 @@ export default class Specd extends View {
     this.agentInputs = {};
     this.agentStatus = {};
     this.agentTimers = {};
+    this.agentDirty = new Set(); // "role:scope" keys typed in but not yet written
     this.agentCfg = undefined; // the folder's config.json text as this page last read or wrote it
     for (const role of ["coordinator", "worker"]) {
       this.agentStatus[role] = { error: null, saved: false };
@@ -310,7 +311,11 @@ export default class Specd extends View {
     const key = `${role}:${scope}`;
     this.agentTimers[key]?.cancel?.();
     this.agentStatus[role].saved = false;
-    this.agentTimers[key] = cx.timer?.after?.(600, (cx) => this.saveAgent(role, scope, cx));
+    // Your default is a synchronous localStorage write: keep it at once. A folder override is a file
+    // write, so it waits for a pause in typing (and closeSettings flushes it).
+    if (scope === "user") { this.saveAgent(role, scope, cx); return; }
+    this.agentDirty.add(key);
+    this.agentTimers[key] = cx.timer?.after?.(600, (cx) => { this.agentDirty.delete(key); return this.saveAgent(role, scope, cx); });
   }
 
   // Keep one editor's text: the user default in localStorage, the folder override in config.json
@@ -364,7 +369,15 @@ export default class Specd extends View {
     return appliesNote(role, resolveInstructions({ user: userInstructions(role), folder: folderInstructions(config, role) }));
   }
 
-  closeSettings() {
+  // Close after any typing still waiting on its timer is kept, so closing right after typing loses nothing.
+  async closeSettings(c) {
+    const pending = [...this.agentDirty];
+    this.agentDirty.clear();
+    for (const key of pending) {
+      this.agentTimers[key]?.cancel?.();
+      const [role, scope] = key.split(":");
+      try { await this.saveAgent(role, scope, c); } catch { /* shown on the page; closing goes on */ }
+    }
     closeOverlay(props().overlay);
   }
 
@@ -588,14 +601,13 @@ export default class Specd extends View {
   }
 
   // "Start a new agent": the action goes ahead and opens a tab as before.
-  // In the Approve spec picker it starts nothing: the spec is approved for the manual route.
+  // In the Approve spec picker it starts a plan agent for the spec (no Assistant needed).
   startNewOwner(cx) {
     const resume = this.ownerPick?.resume;
     const approve = this.ownerPick?.approve;
     if (resume === "handoff") {
       this.ownerPick = null;
-      if (approve) this.handoff(cx, null, true);
-      else cx.notify();
+      this.handoff(cx, null, Boolean(approve));
       return;
     }
     this.ownerPick = null;
@@ -675,6 +687,7 @@ export default class Specd extends View {
     cx.notify();
     cx.spawn(async (cx) => {
       try {
+        if (!(await taskAvailable())) throw new Error("Approve plan creates the build tasks with herdr-task (Shepherdr), which isn't installed here. Nothing was changed. Install it, or build from the tasks file by hand.");
         const config = await folderConfig(this.folder);
         const plan = planDispatchApproval({ state, config });
         const owner = state.owners?.plan;
@@ -699,7 +712,7 @@ export default class Specd extends View {
 
   // Find the spec's space's Assistant: one is sent to at once; several, or none here but some in
   // other spaces, open the picker (nothing is sent until one is picked); none anywhere takes the
-  // manual route (on Approve the spec is approved and nothing is sent).
+  // specd starting a plan agent itself, so a Herdr without Shepherdr works.
   handoffTo(cx, approve) {
     const found = findAssistant(this.folder);
     if (found.kind === "one") return this.handoff(cx, found.target, approve);
@@ -711,13 +724,12 @@ export default class Specd extends View {
       cx.notify();
       return;
     }
-    if (approve) return this.handoff(cx, null, true);
-    this.noteError = "No Assistant is running in any space. Start one and press Send again, or plan it yourself.";
-    cx.notify();
+    // No Assistant anywhere (no Shepherdr, or none started): specd starts the plan agent itself.
+    return this.handoff(cx, null, approve);
   }
 
-  // Approve (when `approve`) and send the one handoff message to `target` (null: the manual route,
-  // nothing sent). The state is saved first, so a failed send is retried with Send again.
+  // Approve (when `approve`) and send the one handoff message to `target` (null: no Assistant, so
+  // specd starts a plan agent with the message as its first one). The state is saved first, so a failed send is retried with Send again.
   handoff(cx, target, approve) {
     if (this.approving || this.saving) return;
     const { state } = this.spec;
@@ -744,6 +756,12 @@ export default class Specd extends View {
       try {
         if (next !== state) await saveState(this.folder, next);
         saved = true;
+        if (!target) {
+          const models = await modelsFor(this.folder, next);
+          const started = await startAgent(cx, { folder: this.folder, model: models.plan, name: `${next.id} plan`, message });
+          next = setOwner(next, "plan", started);
+          await saveState(this.folder, next);
+        }
         if (approve) {
           const specDoc = this.spec.doc;
           this.spec = { ...this.spec, state: next, path: shownDocPath(this.folder, next), doc: null, specDoc };
@@ -753,7 +771,7 @@ export default class Specd extends View {
         } else this.spec = { ...this.spec, state: next };
         if (target) await sendMessage(target.terminal, message);
       } catch (e) {
-        this.noteError = saved ? `Couldn't send to the Assistant: ${e.message ?? e}. Press Send again.` : `Couldn't approve: ${e.message ?? e}`;
+        this.noteError = saved ? `Couldn't ${target ? "send to the Assistant" : "start the plan agent"}: ${e.message ?? e}. Press Send again.` : `Couldn't approve: ${e.message ?? e}`;
       } finally {
         this.approving = false;
         this.saving = false;
@@ -925,7 +943,7 @@ export default class Specd extends View {
         settingsView({ t, mmdcInput: this.mmdcInput, puppeteerInput: this.puppeteerInput, saved: this.settingsSaved,
           hasFolder: !!this.folder, agents: ["coordinator", "worker"].map((role) => ({ role, ...this.agentInputs[role], ...this.agentStatus[role], applies: this.agentApplies(role) })),
           onNone: (role, cx) => this.noneForFolder(role, cx), onReset: (role, cx) => this.resetFolder(role, cx),
-          onSave: (cx) => this.saveDiagramSettings(cx), onBack: () => this.closeSettings(), ...this.fit() }));
+          onSave: (cx) => this.saveDiagramSettings(cx), onBack: (c) => this.closeSettings(c), ...this.fit() }));
     }
     if (!this.folder) return div().size_full().p(16).bg(t.background).text_color(t.foreground).child("No folder: focus a terminal first");
     if (this.creating) {
